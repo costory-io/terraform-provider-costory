@@ -68,6 +68,7 @@ func (r *enrichmentResource) Schema(_ context.Context, _ resource.SchemaRequest,
 		Version: 1,
 		MarkdownDescription: "Manages one Costory enrichment from a YAML document. `conditions` are CEL and `targetColumns` is a map from column to `{ mode }`, in column order. " +
 			"Applying stores the document as a draft; `costory_enrichments_publish` makes the drafts live in one transaction. Destroying drafts the removal. " +
+			"Plan POSTs `/enrichments/:name/validate` when the API supports it; older backends 404 and plan skips. " +
 			"Prefer `content = file(path)` so the YAML is stored in state and is the same on every machine. `file` is still accepted and is not stored (Terraform 1.11 or later).",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -172,6 +173,27 @@ func (r *enrichmentResource) ModifyPlan(ctx context.Context, req resource.Modify
 	plan.ContentSHA256 = types.StringValue(hashBytes(raw))
 	plan.File = types.StringNull()
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
+	if err := validateDocumentAtPlan(ctx, r.client, plan.Name.ValueString(), raw); err != nil {
+		addApplyError(&resp.Diagnostics, err)
+	}
+}
+
+// validateDocumentAtPlan POSTs /enrichments/:name/validate. A missing route
+// (404) is skipped so mixed-version plans match today's hash-only plan.
+// Never falls back to PUT.
+func validateDocumentAtPlan(ctx context.Context, client *costoryapi.Client, name string, raw []byte) error {
+	if client == nil {
+		return nil
+	}
+	document, err := parseDocument(name, raw)
+	if err != nil {
+		return err
+	}
+	err = client.ValidateEnrichment(ctx, name, document)
+	if err == nil || errors.Is(err, costoryapi.ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 func (r *enrichmentResource) UpgradeState(_ context.Context) map[int64]resource.StateUpgrader {

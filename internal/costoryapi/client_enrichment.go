@@ -22,6 +22,22 @@ func (e *StatusError) Error() string {
 	return strings.Join(e.Errors, "\n")
 }
 
+// ValidateEnrichment runs the same parse and integration checks as PutEnrichment
+// without writing a draft. ErrNotFound when the backend has no validate route.
+func (c *Client) ValidateEnrichment(ctx context.Context, name string, document map[string]any) error {
+	body, statusCode, err := c.doJSON(ctx, http.MethodPost, enrichmentPath(name)+"/validate", document)
+	if err != nil {
+		return err
+	}
+	if statusCode == http.StatusNotFound {
+		return ErrNotFound
+	}
+	if statusCode >= http.StatusOK && statusCode < http.StatusMultipleChoices {
+		return nil
+	}
+	return statusError(statusCode, body)
+}
+
 // PutEnrichment stores one enrichment document as a draft. Nothing is live
 // until PublishEnrichments.
 func (c *Client) PutEnrichment(ctx context.Context, name string, document map[string]any) error {
@@ -84,12 +100,22 @@ type EnrichmentPublishResult struct {
 	WorkflowError   string            `json:"workflowError,omitempty"`
 }
 
+type enrichmentPublishRequest struct {
+	RefreshWindow string `json:"refreshWindow"`
+}
+
 // PublishEnrichments compiles the live set with every draft applied and makes
-// it live in one transaction, then starts the billing update. It returns nil
-// when there is no draft. A set that does not compile is a StatusError (400),
-// drafts that changed while publishing are a StatusError (409).
-func (c *Client) PublishEnrichments(ctx context.Context) (*EnrichmentPublishResult, error) {
-	body, statusCode, err := c.doJSON(ctx, http.MethodPost, "/enrichments/draft/publish", nil)
+// it live in one transaction, then starts the billing update. A non-empty
+// refreshWindow is posted as refreshWindow; empty posts no body so the API
+// refreshes the current month. It returns nil when there is no draft. A set
+// that does not compile is a StatusError (400), drafts that changed while
+// publishing are a StatusError (409).
+func (c *Client) PublishEnrichments(ctx context.Context, refreshWindow string) (*EnrichmentPublishResult, error) {
+	var request any
+	if refreshWindow != "" {
+		request = enrichmentPublishRequest{RefreshWindow: refreshWindow}
+	}
+	body, statusCode, err := c.doJSON(ctx, http.MethodPost, "/enrichments/draft/publish", request)
 	if err != nil {
 		return nil, err
 	}
@@ -112,10 +138,21 @@ func enrichmentPath(name string) string {
 
 func statusError(statusCode int, body []byte) error {
 	var payload struct {
-		Errors []string `json:"errors"`
+		Errors  []string `json:"errors"`
+		Error   string   `json:"error"`
+		Message string   `json:"message"`
 	}
-	if err := json.Unmarshal(body, &payload); err == nil && len(payload.Errors) > 0 {
-		return &StatusError{Status: statusCode, Errors: payload.Errors}
+	if err := json.Unmarshal(body, &payload); err == nil {
+		if len(payload.Errors) > 0 {
+			return &StatusError{Status: statusCode, Errors: payload.Errors}
+		}
+		if payload.Error != "" {
+			message := payload.Error
+			if m := strings.TrimSpace(payload.Message); m != "" {
+				message = message + ": " + m
+			}
+			return &StatusError{Status: statusCode, Errors: []string{message}}
+		}
 	}
 	return unexpectedStatusError(statusCode, body)
 }

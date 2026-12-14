@@ -1,0 +1,29 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+## Refresh window
+
+`refresh_window` is optional and spends a **shared refresh budget** with virtual dimension publishes, counted per organization over 30 days:
+
+- `current_month`: 10
+- `last_3_months`: 5
+- `history`: 3
+- `skip`: none
+
+Pick the **smallest** window that covers the months you need to rewrite. Omit the attribute, or set `current_month`, unless older months must change now. A change publishes on the next apply.
+
+When a live budget is used up, the files are still saved and the refresh is skipped or shortened. `history` over budget returns 400 `HISTORY_REFRESH_LIMIT` and publishes nothing.
+
+{{ .SchemaMarkdown | trimspace }}

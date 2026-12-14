@@ -13,10 +13,13 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/costory-io/costory-terraform/internal/costoryapi"
 )
+
+var refreshWindows = []string{"current_month", "last_3_months", "history", "skip"}
 
 var (
 	_ resource.Resource              = &publishResource{}
@@ -30,8 +33,9 @@ type publishResource struct {
 }
 
 type publishResourceModel struct {
-	ID          types.String `tfsdk:"id"`
-	Enrichments types.Map    `tfsdk:"enrichments"`
+	ID            types.String `tfsdk:"id"`
+	Enrichments   types.Map    `tfsdk:"enrichments"`
+	RefreshWindow types.String `tfsdk:"refresh_window"`
 }
 
 // NewPublishResource returns the resource that publishes enrichment drafts.
@@ -62,6 +66,15 @@ func (r *publishResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				MarkdownDescription: "Enrichment name to `content_sha256`, usually `{ for e in costory_enrichment.all : e.name => e.content_sha256 }`. " +
 					"Any change publishes. A name that leaves the map is removed before publishing, so its removal goes out in the same apply.",
 			},
+			"refresh_window": schema.StringAttribute{
+				Optional: true,
+				MarkdownDescription: "How far back the billing update goes. Pick the smallest window that covers the months you need to rewrite: each value except `skip` spends a shared quota with virtual dimension publishes (per organization per 30 days: 10 `current_month`, 5 `last_3_months`, 3 `history`). " +
+					"`current_month` (from the 1st of the month of today minus 15 days) is the default when omitted, and the usual choice. " +
+					"`last_3_months`: from the 1st of the month two months ago. " +
+					"`history`: last 3 months now, older history tomorrow morning; over budget returns 400 `HISTORY_REFRESH_LIMIT` and publishes nothing. " +
+					"`skip`: save the files and start no refresh. A change publishes on the next apply.",
+				Validators: []validator.String{refreshWindowValidator{}},
+			},
 		},
 	}
 }
@@ -91,7 +104,7 @@ func (r *publishResource) Create(ctx context.Context, req resource.CreateRequest
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	r.publish(ctx, nil, &resp.Diagnostics)
+	r.publish(ctx, nil, plan.RefreshWindow.ValueString(), &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -127,7 +140,7 @@ func (r *publishResource) Update(ctx context.Context, req resource.UpdateRequest
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	r.publish(ctx, removedNames(before, after), &resp.Diagnostics)
+	r.publish(ctx, removedNames(before, after), plan.RefreshWindow.ValueString(), &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -140,14 +153,14 @@ func (r *publishResource) Delete(context.Context, resource.DeleteRequest, *resou
 // publish drafts the removal of names that left the map, then publishes.
 // Terraform updates this resource before it destroys the enrichments it no
 // longer references, so their own Delete would come after the publish.
-func (r *publishResource) publish(ctx context.Context, removed []string, diagnostics *diag.Diagnostics) {
+func (r *publishResource) publish(ctx context.Context, removed []string, refreshWindow string, diagnostics *diag.Diagnostics) {
 	for _, name := range removed {
 		if err := r.client.DeleteEnrichment(ctx, name); err != nil && !errors.Is(err, costoryapi.ErrNotFound) {
 			diagnostics.AddError("Unable to remove enrichment "+name, err.Error())
 			return
 		}
 	}
-	result, err := r.client.PublishEnrichments(ctx)
+	result, err := r.client.PublishEnrichments(ctx, refreshWindow)
 	if err != nil {
 		addPublishError(diagnostics, err)
 		return
@@ -188,9 +201,17 @@ func changeSummary(changes costoryapi.EnrichmentChanges) string {
 func addPublishError(diagnostics *diag.Diagnostics, err error) {
 	var statusErr *costoryapi.StatusError
 	if errors.As(err, &statusErr) && len(statusErr.Errors) > 0 {
-		title := "Enrichments do not compile"
+		title := "Unable to publish enrichments"
 		if statusErr.Status == http.StatusConflict {
 			title = "Enrichment drafts changed while publishing"
+		} else if statusErr.Status == http.StatusBadRequest {
+			title = "Enrichments do not compile"
+			for _, message := range statusErr.Errors {
+				if strings.Contains(message, "HISTORY_REFRESH_LIMIT") {
+					title = "Unable to publish enrichments"
+					break
+				}
+			}
 		}
 		for _, message := range statusErr.Errors {
 			diagnostics.AddError(title, message)
@@ -198,4 +219,31 @@ func addPublishError(diagnostics *diag.Diagnostics, err error) {
 		return
 	}
 	diagnostics.AddError("Unable to publish enrichments", err.Error())
+}
+
+type refreshWindowValidator struct{}
+
+func (refreshWindowValidator) Description(context.Context) string {
+	return "one of: " + strings.Join(refreshWindows, ", ")
+}
+
+func (v refreshWindowValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (refreshWindowValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	value := req.ConfigValue.ValueString()
+	for _, allowed := range refreshWindows {
+		if value == allowed {
+			return
+		}
+	}
+	resp.Diagnostics.AddAttributeError(
+		req.Path,
+		"Invalid refresh_window",
+		fmt.Sprintf("refresh_window must be one of: %s. Got %q.", strings.Join(refreshWindows, ", "), value),
+	)
 }

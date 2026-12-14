@@ -1,6 +1,0 @@
-{
-  "private": true,
-  "scripts": {
-    "spec:new": "node scripts/create-spec.mjs"
-  }
-}

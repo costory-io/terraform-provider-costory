@@ -1,28 +1,30 @@
 name: ci
+
+# No secrets. Pull requests are disabled on this repository, and this
+# workflow does not run for them.
 permissions:
   contents: read
-  actions: write
-  pull-requests: read
 
 on:
   push:
     branches:
       - "**"
-  pull_request:
 
 jobs:
   go-checks:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
 
       - name: Download dependencies
         run: go mod download
@@ -37,9 +39,9 @@ jobs:
           fi
 
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
         with:
-          version: latest
+          version: v2.10.1
           args: --timeout=5m
 
       - name: Run go vet
@@ -49,7 +51,7 @@ jobs:
         run: go test ./...
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: "1.11.4"
 

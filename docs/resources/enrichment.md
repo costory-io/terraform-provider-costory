@@ -2,12 +2,12 @@
 page_title: "costory_enrichment Resource - costory"
 subcategory: ""
 description: |-
-  Manages one Costory enrichment from a YAML document. conditions are CEL and targetColumns is a map from column to { mode }, in column order. Applying stores the document as a draft; costory_enrichments_publish makes the drafts live in one transaction. Destroying drafts the removal. Prefer content = file(path) so the YAML is stored in state and is the same on every machine. file is still accepted and is not stored (Terraform 1.11 or later).
+  Manages one Costory enrichment from a YAML document. conditions are CEL and targetColumns is a map from column to { mode }, in column order. Applying stores the document as a draft; costory_enrichments_publish makes the drafts live in one transaction. Destroying drafts the removal. Plan POSTs /enrichments/:name/validate when the API supports it; older backends 404 and plan skips. Prefer content = file(path) so the YAML is stored in state and is the same on every machine. file is still accepted and is not stored (Terraform 1.11 or later).
 ---
 
 # costory_enrichment (Resource)
 
-Manages one Costory enrichment from a YAML document. `conditions` are CEL and `targetColumns` is a map from column to `{ mode }`, in column order. Applying stores the document as a draft; `costory_enrichments_publish` makes the drafts live in one transaction. Destroying drafts the removal. Prefer `content = file(path)` so the YAML is stored in state and is the same on every machine. `file` is still accepted and is not stored (Terraform 1.11 or later).
+Manages one Costory enrichment from a YAML document. `conditions` are CEL and `targetColumns` is a map from column to `{ mode }`, in column order. Applying stores the document as a draft; `costory_enrichments_publish` makes the drafts live in one transaction. Destroying drafts the removal. Plan POSTs `/enrichments/:name/validate` when the API supports it; older backends 404 and plan skips. Prefer `content = file(path)` so the YAML is stored in state and is the same on every machine. `file` is still accepted and is not stored (Terraform 1.11 or later).
 
 ## Example Usage
 

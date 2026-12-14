@@ -1,5 +1,10 @@
 # Terraform Provider Costory
 
+**Read-only mirror.** Pull requests are disabled. The provider is developed in
+the Costory monorepo under `terraform-provider/`. Merging there does not update
+this repository. Tagging `terraform-provider/vX.Y.Z` fast-forwards this `main`
+branch and publishes that exact release. An app tag does not.
+
 This repository contains the Terraform provider for Costory, built with the
 [Terraform Plugin Framework](https://developer.hashicorp.com/terraform/tutorials/providers-plugin-framework?product_intent=terraform).
 
@@ -26,10 +31,13 @@ Install:
 ## Local setup
 
 ```bash
-git clone https://github.com/costory-io/costory-terraform.git
-cd costory-terraform
+git clone https://github.com/costory-io/terraform-provider-costory.git
+cd terraform-provider-costory
 go mod download
 ```
+
+This checkout is the public mirror. Pull requests are disabled. Change the
+provider in the monorepo copy at `terraform-provider/`.
 
 Build provider binary:
 
@@ -40,6 +48,12 @@ go build -o bin/terraform-provider-costory
 ---
 
 ## Run checks locally
+
+The tree that can be published:
+
+```bash
+bash scripts/check-public-tree.sh
+```
 
 Formatting:
 
@@ -79,14 +93,18 @@ the updated `docs/` files.
 
 ## Create a release
 
-Create a signed tag and GitHub release:
+Releases are published from the Costory monorepo. An app tag `vX.Y.Z` does not
+publish this provider. Tag `terraform-provider/vX.Y.Z` to publish that exact
+version. GoReleaser (`.github/workflows/release.yml`) builds, signs, and
+publishes the GitHub release that the Terraform Registry ingests.
 
 ```bash
-scripts/release.sh v0.1.0
+git tag terraform-provider/v1.2.3
+git push origin terraform-provider/v1.2.3
 ```
 
-The script verifies that your working tree is clean, creates a signed tag, pushes
-it to `origin`, and creates a GitHub release with generated notes.
+`scripts/release.sh v1.2.3` creates that signed tag. It refuses to run in this
+mirror.
 
 ---
 
