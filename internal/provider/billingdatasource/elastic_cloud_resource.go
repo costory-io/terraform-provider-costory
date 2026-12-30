@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &elasticCloudResource{}
 	_ resource.ResourceWithConfigure   = &elasticCloudResource{}
+	_ resource.ResourceWithModifyPlan  = &elasticCloudResource{}
 	_ resource.ResourceWithImportState = &elasticCloudResource{}
 )
 
 type elasticCloudResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -53,6 +56,9 @@ func (r *elasticCloudResource) Schema(_ context.Context, _ resource.SchemaReques
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -60,10 +66,7 @@ func (r *elasticCloudResource) Schema(_ context.Context, _ resource.SchemaReques
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -73,10 +76,7 @@ func (r *elasticCloudResource) Schema(_ context.Context, _ resource.SchemaReques
 			"api_key": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "Elastic Cloud API key used to fetch billing data.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "Elastic Cloud API key used to fetch billing data. Changing it updates the datasource in place and keeps its data.",
 			},
 			"organization_id": schema.StringAttribute{
 				Required:            true,
@@ -89,6 +89,9 @@ func (r *elasticCloudResource) Schema(_ context.Context, _ resource.SchemaReques
 				Computed:            true,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URI created by Costory for billing data.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"start_date": schema.StringAttribute{
 				Optional:            true,
@@ -195,11 +198,10 @@ func (r *elasticCloudResource) Read(ctx context.Context, req resource.ReadReques
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *elasticCloudResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	resp.Diagnostics.AddError(
-		"Update not supported",
-		"All attributes are immutable for costory_billing_datasource_elastic_cloud. Terraform should replace the resource instead.",
-	)
+func (r *elasticCloudResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "ElasticCloud", map[string]string{
+		"api_key": "apiKey",
+	})
 }
 
 func (r *elasticCloudResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

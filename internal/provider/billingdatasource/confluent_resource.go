@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &confluentResource{}
 	_ resource.ResourceWithConfigure   = &confluentResource{}
+	_ resource.ResourceWithModifyPlan  = &confluentResource{}
 	_ resource.ResourceWithImportState = &confluentResource{}
 )
 
 type confluentResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -52,6 +55,9 @@ func (r *confluentResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -59,10 +65,7 @@ func (r *confluentResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -72,23 +75,20 @@ func (r *confluentResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"api_key": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "Confluent Cloud API key.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "Confluent Cloud API key. Changing it updates the datasource in place and keeps its data.",
 			},
 			"api_secret": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "Confluent Cloud API secret.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "Confluent Cloud API secret. Changing it updates the datasource in place and keeps its data.",
 			},
 			"bq_table_uri": schema.StringAttribute{
 				Computed:            true,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URI created by Costory for billing data.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 		},
 	}
@@ -152,8 +152,11 @@ func (r *confluentResource) Read(ctx context.Context, req resource.ReadRequest, 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *confluentResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_confluent")
+func (r *confluentResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "CONFLUENT", map[string]string{
+		"api_key":    "apiKey",
+		"api_secret": "apiSecret",
+	})
 }
 
 func (r *confluentResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

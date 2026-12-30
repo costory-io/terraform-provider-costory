@@ -1,0 +1,34 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+## Example YAML file
+
+`budgets/platform-2027.yaml`:
+
+{{ codefile "yaml" "examples/resources/costory_budget/budgets/platform-2027.yaml" }}
+
+## Lines from a CSV file
+
+`csvdecode` loads a CSV file into `lines`:
+
+{{ tffile "examples/resources/costory_budget/lines_from_csv.tf" }}
+
+`budgets/platform-2027.csv`:
+
+{{ codefile "csv" "examples/resources/costory_budget/budgets/platform-2027.csv" }}
+
+Terraform checks that each line has 12 amounts, not that the month columns match `start_month`.
+
+{{ .SchemaMarkdown | trimspace }}

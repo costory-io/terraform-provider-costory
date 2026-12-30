@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -16,9 +17,11 @@ import (
 )
 
 var (
-	_ resource.Resource                = &teamResource{}
-	_ resource.ResourceWithConfigure   = &teamResource{}
-	_ resource.ResourceWithImportState = &teamResource{}
+	_ resource.Resource                   = &teamResource{}
+	_ resource.ResourceWithConfigure      = &teamResource{}
+	_ resource.ResourceWithImportState    = &teamResource{}
+	_ resource.ResourceWithModifyPlan     = &teamResource{}
+	_ resource.ResourceWithValidateConfig = &teamResource{}
 )
 
 type teamResource struct {
@@ -26,12 +29,16 @@ type teamResource struct {
 }
 
 type teamResourceModel struct {
-	ID          types.String `tfsdk:"id"`
-	Name        types.String `tfsdk:"name"`
-	Description types.String `tfsdk:"description"`
-	Visibility  types.String `tfsdk:"visibility"`
-	CreatedAt   types.String `tfsdk:"created_at"`
-	UpdatedAt   types.String `tfsdk:"updated_at"`
+	ID              types.String `tfsdk:"id"`
+	Name            types.String `tfsdk:"name"`
+	Description     types.String `tfsdk:"description"`
+	Visibility      types.String `tfsdk:"visibility"`
+	Scope           types.String `tfsdk:"scope"`
+	ScopeID         types.String `tfsdk:"scope_id"`
+	Destination     types.Object `tfsdk:"destination"`
+	DefaultCostType types.String `tfsdk:"default_cost_type"`
+	CreatedAt       types.String `tfsdk:"created_at"`
+	UpdatedAt       types.String `tfsdk:"updated_at"`
 }
 
 // NewResource returns the team resource.
@@ -50,6 +57,10 @@ func (r *teamResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Team ID returned by Costory.",
+				// Without this, any team change plans to replace its members.
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
@@ -71,9 +82,31 @@ func (r *teamResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"scope": schema.StringAttribute{
+				Optional: true,
+				MarkdownDescription: "The team's cost filter, as a CEL expression, for example `cos_team == 'platform'`. " +
+					"When never set, Terraform leaves the team's scopes alone. Removing it after it was set empties the filter but keeps the scope: dashboards and reports that use it then show all costs. " +
+					"Not available on a team with several scopes.",
+			},
+			"scope_id": schema.StringAttribute{
+				Computed:            true,
+				MarkdownDescription: "ID of the team's scope. Null when the team has no scope or several.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseNonNullStateForUnknown(),
+				},
+			},
+			"destination": destinationSchema(),
+			"default_cost_type": schema.StringAttribute{
+				Optional: true,
+				MarkdownDescription: "Cost metric that team members see first (`cost`, `effective_cost`, `list_cost`, `contracted_cost`, `unblended_cost`, `net_unblended_cost`, `amortized_cost`, `net_amortized_cost`, `cost_without_promotions`). " +
+					"When never set, Terraform leaves it alone. Removing it after it was set goes back to `cost`.",
+			},
 			"created_at": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Team creation timestamp.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"updated_at": schema.StringAttribute{
 				Computed:            true,
@@ -115,7 +148,13 @@ func (r *teamResource) Create(ctx context.Context, req resource.CreateRequest, r
 		return
 	}
 
-	created, err := r.client.CreateTeam(ctx, plan.toCreateRequest())
+	createRequest, diags := plan.toCreateRequest(ctx)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	created, err := r.client.CreateTeam(ctx, createRequest)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Unable to create team",
@@ -125,6 +164,7 @@ func (r *teamResource) Create(ctx context.Context, req resource.CreateRequest, r
 	}
 
 	plan.mergeAPIResponse(created)
+	resp.Diagnostics.Append(serverScopesFrom(created).save(ctx, resp.Private)...)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -158,7 +198,17 @@ func (r *teamResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 		return
 	}
 
+	prior, diags := readServerScopes(ctx, req.Private)
+	resp.Diagnostics.Append(diags...)
+	// An import only knows the ID: load what is set, so the first plan shows it.
+	isImport := state.Name.IsNull()
+	resp.Diagnostics.Append(state.refreshSettings(ctx, current, prior, isImport)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	state.ScopeID = scopeIDFrom(current)
 	state.mergeAPIResponse(current)
+	resp.Diagnostics.Append(serverScopesFrom(current).save(ctx, resp.Private)...)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
@@ -184,7 +234,15 @@ func (r *teamResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		return
 	}
 
-	updated, err := r.client.UpdateTeam(ctx, state.ID.ValueString(), plan.toUpdateRequest(state))
+	scopes, diags := readServerScopes(ctx, req.Private)
+	resp.Diagnostics.Append(diags...)
+	updateRequest, diags := plan.toUpdateRequest(ctx, state, scopes)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	updated, err := r.client.UpdateTeam(ctx, state.ID.ValueString(), updateRequest)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Unable to update team",
@@ -194,6 +252,13 @@ func (r *teamResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	}
 
 	plan.mergeAPIResponse(updated)
+	saved := serverScopesFrom(updated)
+	if updateRequest.Scope == nil {
+		// Not written here: a filter changed in the app since the last refresh
+		// must still show in the next plan.
+		saved.Cel = scopes.Cel
+	}
+	resp.Diagnostics.Append(saved.save(ctx, resp.Private)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -226,7 +291,7 @@ func (r *teamResource) ImportState(ctx context.Context, req resource.ImportState
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
-func (m teamResourceModel) toCreateRequest() costoryapi.TeamCreateRequest {
+func (m teamResourceModel) toCreateRequest(ctx context.Context) (costoryapi.TeamCreateRequest, diag.Diagnostics) {
 	req := costoryapi.TeamCreateRequest{
 		Name: m.Name.ValueString(),
 	}
@@ -239,10 +304,24 @@ func (m teamResourceModel) toCreateRequest() costoryapi.TeamCreateRequest {
 		req.Visibility = value
 	}
 
-	return req
+	req.Scope = stringValueFromAttr(m.Scope)
+	req.DefaultCostMetric = stringValueFromAttr(m.DefaultCostType)
+
+	var diags diag.Diagnostics
+	if !m.Destination.IsNull() {
+		var destination destinationWrite
+		destination, diags = destinationToAPI(ctx, m.Destination)
+		req.DestinationEnabled = &destination.enabled
+		req.DestinationType = destination.kind
+		req.Destination = destination.value
+	}
+
+	return req, diags
 }
 
-func (m teamResourceModel) toUpdateRequest(state teamResourceModel) costoryapi.TeamUpdateRequest {
+// toUpdateRequest leaves out every setting that Terraform does not manage, and
+// clears the ones removed from the configuration.
+func (m teamResourceModel) toUpdateRequest(ctx context.Context, state teamResourceModel, scopes serverScopes) (costoryapi.TeamUpdateRequest, diag.Diagnostics) {
 	req := costoryapi.TeamUpdateRequest{
 		Name: stringValueFromAttr(m.Name),
 	}
@@ -250,7 +329,31 @@ func (m teamResourceModel) toUpdateRequest(state teamResourceModel) costoryapi.T
 	req.Description = stringValueFromPlanOrState(m.Description, state.Description)
 	req.Visibility = stringValueFromPlanOrState(m.Visibility, state.Visibility)
 
-	return req
+	// The API refuses to write the scope of a team with several. Removing
+	// `scope` then only stops managing it.
+	if !m.Scope.Equal(state.Scope) && (!m.Scope.IsNull() || !scopes.several()) {
+		cel := m.Scope.ValueString()
+		req.Scope = &cel
+	}
+
+	if !m.DefaultCostType.Equal(state.DefaultCostType) {
+		costType := defaultCostType
+		if !m.DefaultCostType.IsNull() {
+			costType = m.DefaultCostType.ValueString()
+		}
+		req.DefaultCostMetric = &costType
+	}
+
+	var diags diag.Diagnostics
+	if !m.Destination.Equal(state.Destination) {
+		var destination destinationWrite
+		destination, diags = destinationToAPI(ctx, m.Destination)
+		req.DestinationEnabled = &destination.enabled
+		req.DestinationType = destination.kind
+		req.Destination = destination.value
+	}
+
+	return req, diags
 }
 
 func stringValueFromPlanOrState(plan types.String, state types.String) *string {
@@ -278,6 +381,11 @@ func (m *teamResourceModel) mergeAPIResponse(apiResponse *costoryapi.Team) {
 		m.ID = types.StringValue(apiResponse.ID)
 	}
 
+	// A known planned value must not change during the apply. A later refresh
+	// corrects it.
+	if m.ScopeID.IsUnknown() {
+		m.ScopeID = scopeIDFrom(apiResponse)
+	}
 	m.Name = types.StringValue(apiResponse.Name)
 	m.Description = types.StringValue(apiResponse.Description)
 	m.Visibility = types.StringValue(apiResponse.Visibility)

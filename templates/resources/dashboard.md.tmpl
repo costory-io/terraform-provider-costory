@@ -1,0 +1,54 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+## Unit cost and budget
+
+{{ tffile "examples/resources/costory_dashboard/unit_cost.tf" }}
+
+## Good to know
+
+- Widgets fill the page in order. Set `w` and `h` for their size, and `x` and `y` only for an exact position.
+- Terraform compares lists by position. A widget added at the top shows the next ones as changed in the plan, but they stay the same widgets in Costory: each is found by its content, then by its title, then by its position.
+- A cost, usage or saved metric series with no `group_by` follows the split of the dashboard. Set it to `[]` for no split. A budget series never follows it.
+- `DONUT`, `GAUGE` and `TREEMAP` show one value for the whole period, so they take no `compare`.
+- Event markers are not managed by Terraform. Add them in the app: an update keeps them.
+- A team with no scope, or with several, has a null `scope_id`, and the dashboard would show all costs. Add a `precondition` to stop there:
+
+```terraform
+lifecycle {
+  precondition {
+    condition     = costory_team.platform.scope_id != null
+    error_message = "The Platform team needs exactly one scope."
+  }
+}
+```
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+Write an `import` block, then let Terraform write the configuration with
+`terraform plan -generate-config-out=dashboard.tf`:
+
+```terraform
+import {
+  to = costory_dashboard.finops
+  id = "your-dashboard-id"
+}
+```
+
+The generated configuration has the exact position of each widget. Remove every `x` and `y` to let the widgets follow the order of the list.
+
+The import stops when a chart has something that the app cannot draw either, such as a budget line that was deleted, and names it.

@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &cloudflareResource{}
 	_ resource.ResourceWithConfigure   = &cloudflareResource{}
+	_ resource.ResourceWithModifyPlan  = &cloudflareResource{}
 	_ resource.ResourceWithImportState = &cloudflareResource{}
 )
 
 type cloudflareResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -53,6 +56,9 @@ func (r *cloudflareResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -60,10 +66,7 @@ func (r *cloudflareResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -73,10 +76,7 @@ func (r *cloudflareResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"api_token": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "Cloudflare API token used to fetch billing data.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "Cloudflare API token used to fetch billing data. Changing it updates the datasource in place and keeps its data.",
 			},
 			"account_id": schema.StringAttribute{
 				Required:            true,
@@ -89,6 +89,9 @@ func (r *cloudflareResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Computed:            true,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URI created by Costory for billing data.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"start_date": schema.StringAttribute{
 				Optional:            true,
@@ -159,8 +162,10 @@ func (r *cloudflareResource) Read(ctx context.Context, req resource.ReadRequest,
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *cloudflareResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_cloudflare")
+func (r *cloudflareResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "Cloudflare", map[string]string{
+		"api_token": "apiToken",
+	})
 }
 
 func (r *cloudflareResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

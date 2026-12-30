@@ -44,7 +44,7 @@ resource "costory_billing_datasource_gcp_cud_export" "main" {
 ### Required
 
 - `bq_table_path` (String) BigQuery table path for the CUD export (`project_id.dataset_id.table_name`).
-- `name` (String) Billing datasource display name.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 
 ### Read-Only
 

@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &datadogResource{}
 	_ resource.ResourceWithConfigure   = &datadogResource{}
+	_ resource.ResourceWithModifyPlan  = &datadogResource{}
 	_ resource.ResourceWithImportState = &datadogResource{}
 )
 
 type datadogResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -54,6 +57,9 @@ func (r *datadogResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -61,10 +67,7 @@ func (r *datadogResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -74,18 +77,12 @@ func (r *datadogResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"api_key": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "Datadog API key.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "Datadog API key. Changing it updates the datasource in place and keeps its data.",
 			},
 			"application_key": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "Datadog application key.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "Datadog application key. Changing it updates the datasource in place and keeps its data.",
 			},
 			"region": schema.StringAttribute{
 				Required:            true,
@@ -97,11 +94,17 @@ func (r *datadogResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"integration_id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Datadog integration identifier returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"bq_table_uri": schema.StringAttribute{
 				Computed:            true,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URI created by Costory for billing data.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 		},
 	}
@@ -165,8 +168,11 @@ func (r *datadogResource) Read(ctx context.Context, req resource.ReadRequest, re
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *datadogResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_datadog")
+func (r *datadogResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "Datadog", map[string]string{
+		"api_key":         "apiKey",
+		"application_key": "applicationKey",
+	})
 }
 
 func (r *datadogResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

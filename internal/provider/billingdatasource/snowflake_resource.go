@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -20,10 +21,13 @@ import (
 var (
 	_ resource.Resource                = &snowflakeResource{}
 	_ resource.ResourceWithConfigure   = &snowflakeResource{}
+	_ resource.ResourceWithModifyPlan  = &snowflakeResource{}
 	_ resource.ResourceWithImportState = &snowflakeResource{}
 )
 
 type snowflakeResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -52,6 +56,9 @@ func (r *snowflakeResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -59,10 +66,7 @@ func (r *snowflakeResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -81,6 +85,9 @@ func (r *snowflakeResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				ElementType:         types.StringType,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URIs created by Costory for billing data.",
+				PlanModifiers: []planmodifier.List{
+					listplanmodifier.UseStateForUnknown(),
+				},
 			},
 		},
 	}
@@ -144,8 +151,8 @@ func (r *snowflakeResource) Read(ctx context.Context, req resource.ReadRequest, 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *snowflakeResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_snowflake")
+func (r *snowflakeResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "", nil)
 }
 
 func (r *snowflakeResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

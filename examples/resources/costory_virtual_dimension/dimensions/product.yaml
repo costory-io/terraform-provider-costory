@@ -1,0 +1,17 @@
+# The column is made from this name when the dimension is created: virtual_product.
+name: Product
+description: Product that each cost belongs to
+rules: # the first rule that matches a cost applies
+  - name: payments
+    conditions: cos_service_name == "AmazonRDS" && cos_region == "eu-west-1" # CEL
+    allocation: Payments
+  - name: namespaces
+    conditions: cos_namespace != null
+    allocation: { existingColumn: cos_namespace } # uses the value of another column
+  - name: shared
+    conditions: cos_service_name in ["AmazonEKS", "AmazonEC2"]
+    allocation:
+      partitions: # the weights add up to 100
+        - { label: Payments, weight: 60 }
+        - { label: Search, weight: 40 }
+leftoverValue: Other # default: unallocated

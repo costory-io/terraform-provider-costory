@@ -49,8 +49,8 @@ resource "costory_billing_datasource_anthropic" "main" {
 
 ### Required
 
-- `admin_api_key` (String, Sensitive) Anthropic admin API key used to fetch billing data.
-- `name` (String) Billing datasource display name.
+- `admin_api_key` (String, Sensitive) Anthropic admin API key used to fetch billing data. Changing it updates the datasource in place and keeps its data.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 
 ### Optional
 

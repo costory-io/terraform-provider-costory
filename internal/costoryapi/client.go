@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,6 +22,7 @@ const (
 	billingDatasourceTypeElasticCloud = "ElasticCloud"
 	billingDatasourceTypeAzure        = "Azure"
 	maxRetryAttempts                  = 4
+	maxRetryAfterSeconds              = 60
 	maxResponseBodyBytes              = 1024 * 1024
 )
 
@@ -35,6 +38,8 @@ type Client struct {
 	baseURL    string
 	token      string
 	httpClient httpDoer
+	// savedEnrichments holds the names that PutEnrichment saved and no publish took yet.
+	savedEnrichments sync.Map
 }
 
 // ServiceAccountResponse represents the service-account payload returned by the API.
@@ -183,26 +188,55 @@ type AzureBillingDatasource struct {
 
 // TeamCreateRequest is the Terraform input used to create a team.
 type TeamCreateRequest struct {
-	Name        string
-	Description *string
-	Visibility  *string
+	Name              string
+	Description       *string
+	Visibility        *string
+	DefaultCostMetric *string
+	// Scope is a CEL filter. An empty string clears the filter.
+	Scope *string
+	// DestinationEnabled is required to change the destination. False clears it.
+	DestinationEnabled *bool
+	DestinationType    *string
+	Destination        *string
 }
 
 // TeamUpdateRequest is the Terraform input used to update a team.
+// Nil fields are left unchanged.
 type TeamUpdateRequest struct {
-	Name        *string
-	Description *string
-	Visibility  *string
+	Name               *string
+	Description        *string
+	Visibility         *string
+	DefaultCostMetric  *string
+	Scope              *string
+	DestinationEnabled *bool
+	DestinationType    *string
+	Destination        *string
 }
 
 // Team is the normalized team payload returned by the Costory API.
 type Team struct {
-	ID          string
-	Name        string
-	Description string
-	Visibility  string
-	CreatedAt   string
-	UpdatedAt   string
+	ID                 string
+	Name               string
+	Description        string
+	Visibility         string
+	DefaultCostMetric  string
+	DestinationEnabled bool
+	DestinationType    string
+	Destination        string
+	Scopes             []TeamScope
+	CreatedAt          string
+	UpdatedAt          string
+}
+
+// TeamAllMembersDestination is the EMAIL destination that sends to the team's
+// current members.
+const TeamAllMembersDestination = "__costory_all_team_members"
+
+// TeamScope is a named cost filter of a team.
+type TeamScope struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	FilterCel string `json:"filterCel"`
 }
 
 // TeamMemberRequest is the Terraform input used to add a team member.
@@ -319,15 +353,25 @@ type azureBillingDatasourceAPIResponse struct {
 }
 
 type teamCreateAPIRequest struct {
-	Name        string  `json:"name"`
-	Description *string `json:"description,omitempty"`
-	Visibility  *string `json:"visibility,omitempty"`
+	Name               string  `json:"name"`
+	Description        *string `json:"description,omitempty"`
+	Visibility         *string `json:"visibility,omitempty"`
+	DefaultCostMetric  *string `json:"defaultCostMetric,omitempty"`
+	Scope              *string `json:"scope,omitempty"`
+	DestinationEnabled *bool   `json:"destinationEnabled,omitempty"`
+	DestinationType    *string `json:"destinationType,omitempty"`
+	Destination        *string `json:"destination,omitempty"`
 }
 
 type teamUpdateAPIRequest struct {
-	Name        *string `json:"name,omitempty"`
-	Description *string `json:"description,omitempty"`
-	Visibility  *string `json:"visibility,omitempty"`
+	Name               *string `json:"name,omitempty"`
+	Description        *string `json:"description,omitempty"`
+	Visibility         *string `json:"visibility,omitempty"`
+	DefaultCostMetric  *string `json:"defaultCostMetric,omitempty"`
+	Scope              *string `json:"scope,omitempty"`
+	DestinationEnabled *bool   `json:"destinationEnabled,omitempty"`
+	DestinationType    *string `json:"destinationType,omitempty"`
+	Destination        *string `json:"destination,omitempty"`
 }
 
 type teamMemberAPIRequest struct {
@@ -337,12 +381,17 @@ type teamMemberAPIRequest struct {
 }
 
 type teamAPIResponse struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Visibility  string `json:"visibility"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
+	ID                 string      `json:"id"`
+	Name               string      `json:"name"`
+	Description        string      `json:"description"`
+	Visibility         string      `json:"visibility"`
+	DefaultCostMetric  string      `json:"defaultCostMetric"`
+	DestinationEnabled bool        `json:"destinationEnabled"`
+	DestinationType    string      `json:"destinationType"`
+	Destination        *string     `json:"destination"`
+	Scopes             []TeamScope `json:"scopes"`
+	CreatedAt          string      `json:"createdAt"`
+	UpdatedAt          string      `json:"updatedAt"`
 }
 
 type successResponse struct {
@@ -352,6 +401,24 @@ type successResponse struct {
 type apiErrorResponse struct {
 	Error  string `json:"error"`
 	Reason string `json:"reason"`
+	// Details lists the invalid fields of a request. Other errors use other shapes.
+	Details json.RawMessage `json:"details"`
+}
+
+// invalidFields returns the invalid fields as " (field: message; ...)".
+func (e apiErrorResponse) invalidFields() string {
+	var fields []struct {
+		Field   string `json:"field"`
+		Message string `json:"message"`
+	}
+	if e.Error != "VALIDATION_ERROR" || json.Unmarshal(e.Details, &fields) != nil || len(fields) == 0 {
+		return ""
+	}
+	parts := make([]string, len(fields))
+	for i, field := range fields {
+		parts[i] = field.Field + ": " + field.Message
+	}
+	return " (" + strings.Join(parts, "; ") + ")"
 }
 
 // NewClient creates a new Costory API client.
@@ -1025,8 +1092,11 @@ func (c *Client) doJSON(ctx context.Context, method, path string, requestBody an
 		}
 
 		limit := int64(maxResponseBodyBytes)
-		if strings.HasPrefix(path, "/enrichments") {
-			// A mapping document is capped at 10 MB on write. Leave room for the JSON envelope.
+		if strings.HasPrefix(path, "/enrichments") || strings.HasPrefix(path, "/budgets") ||
+			strings.HasPrefix(path, routeDashboardsBase) || strings.HasPrefix(path, routeReportsBase) ||
+			strings.HasPrefix(path, routeVirtualDimensionsBase) {
+			// Mapping documents are capped at 10 MB on write and multi-version 500-line
+			// budgets can exceed 1 MB. A dashboard or a report returns every widget. Leave room for the JSON envelope.
 			limit = 12 * 1024 * 1024
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, limit))
@@ -1038,8 +1108,8 @@ func (c *Client) doJSON(ctx context.Context, method, path string, requestBody an
 			return nil, 0, fmt.Errorf("close response body: %w", closeErr)
 		}
 
-		if resp.StatusCode >= http.StatusInternalServerError && attempt < maxRetryAttempts-1 {
-			if err := waitForRetry(ctx, attempt); err != nil {
+		if delay, retry := retryDelay(resp, attempt); retry && attempt < maxRetryAttempts-1 {
+			if err := waitForRetry(ctx, delay); err != nil {
 				return nil, 0, err
 			}
 			continue
@@ -1212,13 +1282,22 @@ func (r azureBillingDatasourceAPIResponse) toAzureBillingDatasource() *AzureBill
 }
 
 func (r teamAPIResponse) toTeam() *Team {
+	destination := ""
+	if r.Destination != nil {
+		destination = *r.Destination
+	}
 	return &Team{
-		ID:          r.ID,
-		Name:        r.Name,
-		Description: r.Description,
-		Visibility:  r.Visibility,
-		CreatedAt:   r.CreatedAt,
-		UpdatedAt:   r.UpdatedAt,
+		DefaultCostMetric:  r.DefaultCostMetric,
+		DestinationEnabled: r.DestinationEnabled,
+		DestinationType:    r.DestinationType,
+		Destination:        destination,
+		Scopes:             r.Scopes,
+		ID:                 r.ID,
+		Name:               r.Name,
+		Description:        r.Description,
+		Visibility:         r.Visibility,
+		CreatedAt:          r.CreatedAt,
+		UpdatedAt:          r.UpdatedAt,
 	}
 }
 
@@ -1240,9 +1319,22 @@ func firstStringSlice(values ...[]string) []string {
 	return nil
 }
 
-func waitForRetry(ctx context.Context, attempt int) error {
-	backoff := time.Duration(1<<attempt) * 500 * time.Millisecond
-	timer := time.NewTimer(backoff)
+// retryDelay backs off on a server error, and waits as long as the API asks
+// when a request is rate limited. A 429 with no Retry-After, or a longer one, is
+// a quota that a retry does not clear.
+func retryDelay(resp *http.Response, attempt int) (time.Duration, bool) {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		seconds, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+		if err != nil || seconds < 0 || seconds > maxRetryAfterSeconds {
+			return 0, false
+		}
+		return time.Duration(seconds) * time.Second, true
+	}
+	return time.Duration(1<<attempt) * 500 * time.Millisecond, resp.StatusCode >= http.StatusInternalServerError
+}
+
+func waitForRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 
 	select {
@@ -1259,7 +1351,7 @@ func unexpectedStatusError(statusCode int, body []byte) error {
 		apiErr.Error = strings.TrimSpace(apiErr.Error)
 		apiErr.Reason = strings.TrimSpace(apiErr.Reason)
 		if apiErr.Error != "" || apiErr.Reason != "" {
-			return fmt.Errorf("unexpected status code %d: error=%s reason=%s", statusCode, apiErr.Error, apiErr.Reason)
+			return fmt.Errorf("unexpected status code %d: error=%s reason=%s%s", statusCode, apiErr.Error, apiErr.Reason, apiErr.invalidFields())
 		}
 	}
 

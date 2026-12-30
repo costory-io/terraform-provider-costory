@@ -51,8 +51,8 @@ resource "costory_billing_datasource_anthropic_claude_ai" "main" {
 ### Required
 
 - `account_name` (String) Anthropic Claude AI account name.
-- `analytics_api_key` (String, Sensitive) Anthropic Claude AI analytics API key used to fetch billing data.
-- `name` (String) Billing datasource display name.
+- `analytics_api_key` (String, Sensitive) Anthropic Claude AI analytics API key used to fetch billing data. Changing it updates the datasource in place and keeps its data.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 
 ### Optional
 

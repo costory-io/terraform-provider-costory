@@ -230,7 +230,7 @@ resource "costory_billing_datasource_aws" "main" {
 ### Required
 
 - `bucket_name` (String) S3 bucket containing AWS billing exports.
-- `name` (String) Billing datasource display name.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 - `prefix` (String) Object prefix path inside the billing export bucket.
 - `role_arn` (String) IAM role ARN used by Costory to access AWS billing exports.
 

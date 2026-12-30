@@ -1,0 +1,40 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+## Save drafts without publishing
+
+`terraform apply -target=costory_virtual_dimension.all` leaves this resource out: it saves the drafts and publishes nothing. The next normal `terraform apply` publishes them.
+
+## Refresh window
+
+`refresh_window` uses a quota that is shared with enrichment publishes, counted per organization over 30 days:
+
+- `current_month` (default): from the 1st of the month of today minus 15 days. Quota: 10.
+- `last_3_months`: from the 1st of the month two months ago. Quota: 5.
+- `history`: the last 3 months now, and the older history the next morning. Quota: 3. When it is used up, the publish is refused and nothing changes.
+- `skip`: publishes and starts no refresh. No quota.
+
+When the quota of another window is used up, the dimensions are still published, and the refresh is shorter or does not start. Terraform then shows a warning.
+
+- One apply starts one refresh at most, whatever the number of dimensions. A change of tags, comments or spacing starts none.
+- Changing `refresh_window` alone recomputes nothing. It applies to the next publish.
+- Months before the window have no value for a new dimension. An alert that compares with an older month needs a wider window.
+
+## Good to know
+
+- A draft that is not valid, for example because a rule uses a column that does not exist, stays a draft and fails the apply. The valid ones are live. Fix the file and apply again.
+- This resource deletes nothing. A dimension is deleted by its own `costory_virtual_dimension`.
+
+{{ .SchemaMarkdown | trimspace }}

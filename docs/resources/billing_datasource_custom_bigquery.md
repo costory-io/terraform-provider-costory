@@ -51,7 +51,7 @@ resource "costory_billing_datasource_custom_bigquery" "main" {
 
 - `bq_table_path` (String) BigQuery table path (`project_id.dataset_id.table_name`).
 - `mapping` (Attributes) Column mapping from the BigQuery table to Costory billing fields. `billed_cost` is required; other fields are optional BigQuery column names. (see [below for nested schema](#nestedatt--mapping))
-- `name` (String) Billing datasource display name.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 - `provider_name` (String) Provider name stored with the imported billing rows.
 
 ### Optional

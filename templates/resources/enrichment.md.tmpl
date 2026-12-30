@@ -19,4 +19,14 @@ description: |-
 
 {{ codefile "yaml" "examples/resources/costory_enrichment/enrichments/namespace.yaml" }}
 
+## Save drafts without publishing
+
+Apply only the enrichments, which leaves `costory_enrichments_publish` out. Nothing goes live and no refresh quota is used:
+
+```shell
+terraform apply -target=costory_enrichment.all
+```
+
+The drafts are in the app, where you can preview them. Terraform warns that the plan is partial, which is expected here. To go live, run a normal `terraform apply`.
+
 {{ .SchemaMarkdown | trimspace }}

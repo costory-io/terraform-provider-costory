@@ -50,8 +50,8 @@ resource "costory_billing_datasource_aiven" "main" {
 
 ### Required
 
-- `api_secret` (String, Sensitive) Aiven API token used to fetch billing data.
-- `name` (String) Billing datasource display name.
+- `api_secret` (String, Sensitive) Aiven API token used to fetch billing data. Changing it updates the datasource in place and keeps its data.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 - `organization_id` (String) Aiven organization ID.
 
 ### Read-Only

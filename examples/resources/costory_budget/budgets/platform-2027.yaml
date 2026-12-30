@@ -1,0 +1,8 @@
+# Monthly integer allocations starting at start_month (12 values).
+lines:
+  compute:
+    owner: ada@example.com
+    monthly: [12000, 12000, 12500, 12500, 13000, 13000, 13500, 13500, 14000, 14000, 14500, 14500]
+  storage:
+    owner: grace@example.com
+    monthly: [4000, 4100, 4200, 4300, 4400, 4500, 4600, 4700, 4800, 4900, 5000, 5100]

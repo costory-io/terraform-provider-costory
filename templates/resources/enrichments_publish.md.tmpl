@@ -13,6 +13,18 @@ description: |-
 
 {{ tffile .ExampleFile }}
 
+## Save drafts without publishing
+
+`terraform apply -target=costory_enrichment.all` leaves this resource out: it saves the drafts and publishes nothing. The next normal `terraform apply` publishes them.
+
+## Changes made outside Terraform
+
+When someone changes or removes a live enrichment outside Terraform, the next plan shows it on `costory_enrichment` and on this resource, and the next apply puts the file back. This is a normal publish: it uses the refresh budget below and recomputes only the months of `refresh_window`.
+
+Only the enrichments that changed are published. A draft that someone else saved on another enrichment stays a draft.
+
+The first plan after an upgrade from a version without `published_hashes` shows one update of this resource. The apply restores the enrichments that differ from their file, and spends no refresh when there are none. If you add this resource after the enrichments were applied, or give it another provider alias, the plan after a publish can show one more update.
+
 ## Refresh window
 
 `refresh_window` is optional and spends a **shared refresh budget** with virtual dimension publishes, counted per organization over 30 days:
@@ -22,7 +34,7 @@ description: |-
 - `history`: 3
 - `skip`: none
 
-Pick the **smallest** window that covers the months you need to rewrite. Omit the attribute, or set `current_month`, unless older months must change now. A change publishes on the next apply.
+Pick the **smallest** window that covers the months you need to rewrite. Omit the attribute, or set `current_month`, unless older months must change now. It applies to the next publish: changing it alone recomputes nothing.
 
 When a live budget is used up, the files are still saved and the refresh is skipped or shortened. `history` over budget returns 400 `HISTORY_REFRESH_LIMIT` and publishes nothing.
 

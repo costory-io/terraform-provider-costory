@@ -55,8 +55,8 @@ resource "costory_billing_datasource_elastic_cloud" "main" {
 
 ### Required
 
-- `api_key` (String, Sensitive) Elastic Cloud API key used to fetch billing data.
-- `name` (String) Billing datasource display name.
+- `api_key` (String, Sensitive) Elastic Cloud API key used to fetch billing data. Changing it updates the datasource in place and keeps its data.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 - `organization_id` (String) Elastic Cloud organization ID.
 
 ### Optional

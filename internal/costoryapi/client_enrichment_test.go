@@ -2,7 +2,6 @@ package costoryapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -118,22 +117,22 @@ func TestPublishEnrichments(t *testing.T) {
 	defer server.Close()
 	client := NewClient(server.URL, "test-token", server.Client())
 
-	result, err := client.PublishEnrichments(context.Background(), "")
+	result, err := client.PublishEnrichments(context.Background(), "", nil)
 	if err != nil || result == nil || result.Changes.Added[0] != "b" || result.Changes.Removed[0] != "a" || result.WorkflowError != "please wait" {
 		t.Fatalf("unexpected publish result: %+v, %v", result, err)
 	}
-	if len(bodies[0]) != 0 {
-		t.Fatalf("empty window must post no body, got %q", bodies[0])
+	if string(bodies[0]) != `{"names":[]}` {
+		t.Fatalf("an empty window must be left out, got %q", bodies[0])
 	}
 
 	status = http.StatusNotFound
-	result, err = client.PublishEnrichments(context.Background(), "")
+	result, err = client.PublishEnrichments(context.Background(), "", nil)
 	if err != nil || result != nil {
 		t.Fatalf("expected nothing to publish, got %+v, %v", result, err)
 	}
 
 	status = http.StatusBadRequest
-	_, err = client.PublishEnrichments(context.Background(), "")
+	_, err = client.PublishEnrichments(context.Background(), "", nil)
 	var statusErr *StatusError
 	if !errors.As(err, &statusErr) || statusErr.Status != http.StatusBadRequest || len(statusErr.Errors) != 1 {
 		t.Fatalf("expected the compile error, got %v", err)
@@ -151,12 +150,8 @@ func TestPublishEnrichmentsSendsRefreshWindow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read body: %v", err)
 		}
-		var got map[string]string
-		if err := json.Unmarshal(body, &got); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
-		if got["refreshWindow"] != "last_3_months" || len(got) != 1 {
-			t.Fatalf("unexpected body: %v", got)
+		if string(body) != `{"refreshWindow":"last_3_months","names":["a","b"]}` {
+			t.Fatalf("unexpected body: %s", body)
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"changes":{"added":[],"changed":[],"removed":[]},"workflowStarted":true}`))
@@ -164,7 +159,7 @@ func TestPublishEnrichmentsSendsRefreshWindow(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "test-token", server.Client())
-	result, err := client.PublishEnrichments(context.Background(), "last_3_months")
+	result, err := client.PublishEnrichments(context.Background(), "last_3_months", []string{"b", "a"})
 	if err != nil || result == nil || !result.WorkflowStarted {
 		t.Fatalf("unexpected publish result: %+v, %v", result, err)
 	}
@@ -180,7 +175,7 @@ func TestPublishEnrichmentsHistoryBudget(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "test-token", server.Client())
-	_, err := client.PublishEnrichments(context.Background(), "history")
+	_, err := client.PublishEnrichments(context.Background(), "history", nil)
 	var statusErr *StatusError
 	if !errors.As(err, &statusErr) || statusErr.Status != http.StatusBadRequest {
 		t.Fatalf("expected 400 StatusError, got %v", err)

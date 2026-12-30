@@ -15,8 +15,13 @@ import (
 
 	"github.com/costory-io/costory-terraform/internal/costoryapi"
 	"github.com/costory-io/costory-terraform/internal/provider/billingdatasource"
+	"github.com/costory-io/costory-terraform/internal/provider/budget"
+	"github.com/costory-io/costory-terraform/internal/provider/costalert"
+	"github.com/costory-io/costory-terraform/internal/provider/dashboard"
 	"github.com/costory-io/costory-terraform/internal/provider/enrichment"
+	"github.com/costory-io/costory-terraform/internal/provider/report"
 	"github.com/costory-io/costory-terraform/internal/provider/team"
+	"github.com/costory-io/costory-terraform/internal/provider/virtualdimension"
 )
 
 const defaultBaseURL = "https://app-api.costory.io"
@@ -149,5 +154,12 @@ func (p *costoryProvider) Resources(_ context.Context) []func() resource.Resourc
 		enrichment.NewResource,
 		enrichment.NewPublishResource,
 		team.NewMemberResource,
+		budget.NewResource,
+		budget.NewAlertResource,
+		dashboard.NewResource,
+		report.NewResource,
+		costalert.NewResource,
+		virtualdimension.NewResource,
+		virtualdimension.NewPublishResource,
 	}
 }

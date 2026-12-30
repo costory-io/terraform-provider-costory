@@ -23,3 +23,21 @@ resource "costory_team" "engineering" {
   description = "All engineering members"
   visibility  = "PUBLIC"
 }
+
+# Team with its costs, its Slack channel and its default cost metric
+resource "costory_team" "platform" {
+  name       = "Platform"
+  visibility = "PUBLIC"
+
+  # The costs this team looks at. Single quotes avoid escaping.
+  scope = "cos_team == 'platform'"
+
+  # Where reports for this team are sent. Exactly one of slack_channel_id,
+  # teams_channel_id, emails or all_team_members.
+  destination = {
+    slack_channel_id = "C0123456789"
+  }
+
+  # The cost metric its members see first
+  default_cost_type = "effective_cost"
+}

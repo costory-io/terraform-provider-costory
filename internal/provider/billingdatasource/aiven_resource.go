@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &aivenResource{}
 	_ resource.ResourceWithConfigure   = &aivenResource{}
+	_ resource.ResourceWithModifyPlan  = &aivenResource{}
 	_ resource.ResourceWithImportState = &aivenResource{}
 )
 
 type aivenResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -52,6 +55,9 @@ func (r *aivenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -59,10 +65,7 @@ func (r *aivenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -72,10 +75,7 @@ func (r *aivenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"api_secret": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "Aiven API token used to fetch billing data.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "Aiven API token used to fetch billing data. Changing it updates the datasource in place and keeps its data.",
 			},
 			"organization_id": schema.StringAttribute{
 				Required:            true,
@@ -88,6 +88,9 @@ func (r *aivenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				Computed:            true,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URI created by Costory for billing data.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 		},
 	}
@@ -151,8 +154,10 @@ func (r *aivenResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *aivenResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_aiven")
+func (r *aivenResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "Aiven", map[string]string{
+		"api_secret": "apiSecret",
+	})
 }
 
 func (r *aivenResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

@@ -20,10 +20,13 @@ import (
 var (
 	_ resource.Resource                = &customBigQueryResource{}
 	_ resource.ResourceWithConfigure   = &customBigQueryResource{}
+	_ resource.ResourceWithModifyPlan  = &customBigQueryResource{}
 	_ resource.ResourceWithImportState = &customBigQueryResource{}
 )
 
 type customBigQueryResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -103,6 +106,9 @@ func (r *customBigQueryResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -110,10 +116,7 @@ func (r *customBigQueryResource) Schema(_ context.Context, _ resource.SchemaRequ
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -266,8 +269,8 @@ func (r *customBigQueryResource) Read(ctx context.Context, req resource.ReadRequ
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *customBigQueryResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_custom_bigquery")
+func (r *customBigQueryResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "", nil)
 }
 
 func (r *customBigQueryResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

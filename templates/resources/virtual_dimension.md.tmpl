@@ -1,0 +1,76 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+## The YAML file
+
+`dimensions/product.yaml`:
+
+{{ codefile "yaml" "examples/resources/costory_virtual_dimension/dimensions/product.yaml" }}
+
+- `name` is required. It is the label in the app.
+- `description` is optional.
+- `rules` run in order, and each needs a `name`, a `conditions` in CEL and an `allocation`.
+- `leftoverValue` is the value of the costs that no rule matches. The default is `unallocated`.
+
+The `allocation` of a rule is one of these:
+
+- Text, such as `Payments`: gives this value. Text that looks like a column (`cos_...` or `virtual_...`) is refused; write `{ dimensionValue: cos_test }` if you need it.
+- `existingColumn`: uses the value of another column.
+- `partitions`: splits the cost between their `label`s. Their `weight` must add up to 100.
+- `datasource` or `externalMetric`: splits the cost by a usage metric. `datasource` is a usage metric ID.
+
+{{ codefile "yaml" "examples/resources/costory_virtual_dimension/telemetry.yaml" }}
+
+A condition can use another virtual dimension, by its column. The order of the files does not matter, because they are published together.
+
+## Save a draft without publishing
+
+Apply only the dimensions, which leaves the publish resource out. Nothing goes live and no refresh quota is used:
+
+```shell
+terraform apply -target=costory_virtual_dimension.all
+```
+
+The draft is in the app, where you can preview it. Edit the file and run the command again as often as you need. Terraform warns that the plan is partial, which is expected here. To go live, run a normal `terraform apply`.
+
+A file that was deleted is not a draft: this command deletes its dimension at once.
+
+## Good to know
+
+- A new `name` in the file changes the label. The column stays, so nothing that uses it breaks.
+- An edit made in the app shows as a change of `content_sha256`, and the next apply puts the file back. An unpublished draft of the app on the same dimension stops the plan when the file changed too: publish or discard it first.
+- Keep `create_before_destroy = true`. Terraform then deletes a dimension last, after it updates what used it, so one apply removes a dimension and its last use. Without it the deletion comes first and is refused. The setting works once it has been applied: set it before you delete a file.
+- With `for_each`, renaming a file makes a new instance. Add a `moved` block, or the plan stops because the column is already used:
+
+```terraform
+moved {
+  from = costory_virtual_dimension.all["product.yaml"]
+  to   = costory_virtual_dimension.all["business-line.yaml"]
+}
+```
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+A dimension made in the app is imported by its column or by its ID. Save its YAML as `dimensions/product.yaml`, then add an `import` block and run `terraform apply`:
+
+{{ tffile "examples/resources/costory_virtual_dimension/import-by-string-id.tf" }}
+
+Or run:
+
+{{ codefile "shell" .ImportFile }}
+
+The YAML that the app gives shows no difference after the import. If the dimension has tags, set `tag_ids` too: without it, the plan shows that they are removed. A dimension that the YAML cannot express is refused, with the reason.

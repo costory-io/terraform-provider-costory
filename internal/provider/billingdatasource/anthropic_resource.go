@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &anthropicResource{}
 	_ resource.ResourceWithConfigure   = &anthropicResource{}
+	_ resource.ResourceWithModifyPlan  = &anthropicResource{}
 	_ resource.ResourceWithImportState = &anthropicResource{}
 )
 
 type anthropicResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -53,6 +56,9 @@ func (r *anthropicResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -60,10 +66,7 @@ func (r *anthropicResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -73,15 +76,15 @@ func (r *anthropicResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"admin_api_key": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "Anthropic admin API key used to fetch billing data.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "Anthropic admin API key used to fetch billing data. Changing it updates the datasource in place and keeps its data.",
 			},
 			"bq_table_uri": schema.StringAttribute{
 				Computed:            true,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URI created by Costory for billing data.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"start_date": schema.StringAttribute{
 				Optional:            true,
@@ -195,11 +198,10 @@ func (r *anthropicResource) Read(ctx context.Context, req resource.ReadRequest, 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *anthropicResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	resp.Diagnostics.AddError(
-		"Update not supported",
-		"All attributes are immutable for costory_billing_datasource_anthropic. Terraform should replace the resource instead.",
-	)
+func (r *anthropicResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "Anthropic", map[string]string{
+		"admin_api_key": "adminApiKey",
+	})
 }
 
 func (r *anthropicResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

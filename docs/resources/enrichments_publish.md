@@ -2,12 +2,12 @@
 page_title: "costory_enrichments_publish Resource - costory"
 subcategory: ""
 description: |-
-  Publishes the enrichment drafts written by costory_enrichment: Costory compiles the live set with every draft applied, makes it live in one transaction, and starts the billing update. A set that does not compile is refused with the pipeline's error and nothing changes. Use one per organization. Destroying it publishes nothing; the enrichments stay live.
+  Publishes the enrichment drafts written by costory_enrichment: Costory compiles the live set with these drafts applied, makes it live in one transaction, and starts the billing update. A set that does not compile is refused with the pipeline's error and nothing changes. Use one per organization. Destroying it publishes nothing; the enrichments stay live.
 ---
 
 # costory_enrichments_publish (Resource)
 
-Publishes the enrichment drafts written by `costory_enrichment`: Costory compiles the live set with every draft applied, makes it live in one transaction, and starts the billing update. A set that does not compile is refused with the pipeline's error and nothing changes. Use one per organization. Destroying it publishes nothing; the enrichments stay live.
+Publishes the enrichment drafts written by `costory_enrichment`: Costory compiles the live set with these drafts applied, makes it live in one transaction, and starts the billing update. A set that does not compile is refused with the pipeline's error and nothing changes. Use one per organization. Destroying it publishes nothing; the enrichments stay live.
 
 ## Example Usage
 
@@ -19,15 +19,44 @@ resource "costory_enrichment" "all" {
   content = file("${path.module}/enrichments/${each.value}")
 }
 
-# Publishes every draft in one transaction after the enrichments are written,
+# Publishes these drafts in one transaction after the enrichments are written,
 # and removes the enrichments whose file was deleted.
 # refresh_window is quota-gated (shared with virtual dimension publishes).
 # Use the smallest window that covers the months you need to rewrite.
 resource "costory_enrichments_publish" "this" {
   enrichments    = { for enrichment in costory_enrichment.all : enrichment.name => enrichment.content_sha256 }
+  columns        = merge([for enrichment in costory_enrichment.all : enrichment.columns]...)
   refresh_window = "current_month"
 }
+
+# Take the column from the publish resource: Terraform then publishes the
+# enrichments before it creates the budget.
+resource "costory_budget" "owners" {
+  name        = "Owners 2027"
+  group_by    = costory_enrichments_publish.this.columns.owner_org
+  start_month = "2027-01"
+  versions = {
+    main = {
+      status = "VALIDATED"
+      lines = {
+        Payments = { monthly = [for month in range(12) : 5000] }
+      }
+    }
+  }
+}
 ```
+
+## Save drafts without publishing
+
+`terraform apply -target=costory_enrichment.all` leaves this resource out: it saves the drafts and publishes nothing. The next normal `terraform apply` publishes them.
+
+## Changes made outside Terraform
+
+When someone changes or removes a live enrichment outside Terraform, the next plan shows it on `costory_enrichment` and on this resource, and the next apply puts the file back. This is a normal publish: it uses the refresh budget below and recomputes only the months of `refresh_window`.
+
+Only the enrichments that changed are published. A draft that someone else saved on another enrichment stays a draft.
+
+The first plan after an upgrade from a version without `published_hashes` shows one update of this resource. The apply restores the enrichments that differ from their file, and spends no refresh when there are none. If you add this resource after the enrichments were applied, or give it another provider alias, the plan after a publish can show one more update.
 
 ## Refresh window
 
@@ -38,7 +67,7 @@ resource "costory_enrichments_publish" "this" {
 - `history`: 3
 - `skip`: none
 
-Pick the **smallest** window that covers the months you need to rewrite. Omit the attribute, or set `current_month`, unless older months must change now. A change publishes on the next apply.
+Pick the **smallest** window that covers the months you need to rewrite. Omit the attribute, or set `current_month`, unless older months must change now. It applies to the next publish: changing it alone recomputes nothing.
 
 When a live budget is used up, the files are still saved and the refresh is skipped or shortened. `history` over budget returns 400 `HISTORY_REFRESH_LIMIT` and publishes nothing.
 
@@ -47,12 +76,14 @@ When a live budget is used up, the files are still saved and the refresh is skip
 
 ### Required
 
-- `enrichments` (Map of String) Enrichment name to `content_sha256`, usually `{ for e in costory_enrichment.all : e.name => e.content_sha256 }`. Any change publishes. A name that leaves the map is removed before publishing, so its removal goes out in the same apply.
+- `enrichments` (Map of String) Enrichment name to `content_sha256`, usually `{ for e in costory_enrichment.all : e.name => e.content_sha256 }`. Any change publishes the enrichments that changed. A name that leaves the map is removed before publishing, so its removal goes out in the same apply. An enrichment changed or removed outside Terraform is published again. Other drafts are left alone.
 
 ### Optional
 
-- `refresh_window` (String) How far back the billing update goes. Pick the smallest window that covers the months you need to rewrite: each value except `skip` spends a shared quota with virtual dimension publishes (per organization per 30 days: 10 `current_month`, 5 `last_3_months`, 3 `history`). `current_month` (from the 1st of the month of today minus 15 days) is the default when omitted, and the usual choice. `last_3_months`: from the 1st of the month two months ago. `history`: last 3 months now, older history tomorrow morning; over budget returns 400 `HISTORY_REFRESH_LIMIT` and publishes nothing. `skip`: save the files and start no refresh. A change publishes on the next apply.
+- `columns` (Map of String) The columns that the enrichments fill, usually `merge([for e in costory_enrichment.all : e.columns]...)`. Use them from here in dashboards, alerts, budgets and team scopes, for example `costory_enrichments_publish.this.columns.owner_org`: Terraform then publishes the enrichments first. A change here publishes nothing.
+- `refresh_window` (String) How far back the billing update goes. Pick the smallest window that covers the months you need to rewrite: each value except `skip` spends a shared quota with virtual dimension publishes (per organization per 30 days: 10 `current_month`, 5 `last_3_months`, 3 `history`). `current_month` (from the 1st of the month of today minus 15 days) is the default when omitted, and the usual choice. `last_3_months`: from the 1st of the month two months ago. `history`: last 3 months now, older history tomorrow morning; over budget returns 400 `HISTORY_REFRESH_LIMIT` and publishes nothing. `skip`: save the files and start no refresh. It applies to the next publish: changing it alone recomputes nothing.
 
 ### Read-Only
 
 - `id` (String) Always `enrichments`.
+- `published_hashes` (Map of String) Enrichment name to the hash of the document that is live since the last publish. Terraform uses it to find changes made outside Terraform.

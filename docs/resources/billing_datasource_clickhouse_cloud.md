@@ -51,9 +51,9 @@ resource "costory_billing_datasource_clickhouse_cloud" "main" {
 
 ### Required
 
-- `key_id` (String) ClickHouse Cloud API key ID.
-- `key_secret` (String, Sensitive) ClickHouse Cloud API key secret.
-- `name` (String) Billing datasource display name.
+- `key_id` (String) ClickHouse Cloud API key ID. Changing it updates the datasource in place and keeps its data.
+- `key_secret` (String, Sensitive) ClickHouse Cloud API key secret. Changing it updates the datasource in place and keeps its data.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 - `organization_id` (String) ClickHouse Cloud organization ID.
 
 ### Optional

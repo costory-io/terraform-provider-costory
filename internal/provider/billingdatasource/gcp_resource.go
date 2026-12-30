@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &gcpResource{}
 	_ resource.ResourceWithConfigure   = &gcpResource{}
+	_ resource.ResourceWithModifyPlan  = &gcpResource{}
 	_ resource.ResourceWithImportState = &gcpResource{}
 )
 
 type gcpResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -52,6 +55,9 @@ func (r *gcpResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -59,10 +65,7 @@ func (r *gcpResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"bq_uri": schema.StringAttribute{
 				Required:            true,
@@ -190,11 +193,8 @@ func (r *gcpResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *gcpResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	resp.Diagnostics.AddError(
-		"Update not supported",
-		"All attributes are immutable for costory_billing_datasource_gcp. Terraform should replace the resource instead.",
-	)
+func (r *gcpResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "", nil)
 }
 
 func (r *gcpResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

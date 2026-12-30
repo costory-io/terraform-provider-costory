@@ -68,7 +68,7 @@ resource "costory_billing_datasource_gcp" "main" {
 ### Required
 
 - `bq_uri` (String) BigQuery URI used for billing export (project.dataset.table).
-- `name` (String) Billing datasource display name.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 
 ### Optional
 

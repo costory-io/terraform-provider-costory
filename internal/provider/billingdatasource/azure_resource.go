@@ -18,11 +18,14 @@ import (
 var (
 	_ resource.Resource                 = &azureResource{}
 	_ resource.ResourceWithConfigure    = &azureResource{}
+	_ resource.ResourceWithModifyPlan   = &azureResource{}
 	_ resource.ResourceWithImportState  = &azureResource{}
 	_ resource.ResourceWithUpgradeState = &azureResource{}
 )
 
 type azureResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -67,6 +70,9 @@ func (r *azureResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -74,24 +80,15 @@ func (r *azureResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"client_id": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Azure AD application (client) ID used for federated identity. Replaces `sas_url`. Changing an already-set value recreates the datasource; filling it after a SAS state upgrade does not.",
-				PlanModifiers: []planmodifier.String{
-					requiresReplaceIfPreviouslySet(),
-				},
+				MarkdownDescription: "Azure AD application (client) ID used for federated identity. Replaces `sas_url`. Changing it updates the datasource in place and keeps its data.",
 			},
 			"tenant_id": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Azure AD tenant ID used for federated identity. Replaces `sas_url`. Changing an already-set value recreates the datasource; filling it after a SAS state upgrade does not.",
-				PlanModifiers: []planmodifier.String{
-					requiresReplaceIfPreviouslySet(),
-				},
+				MarkdownDescription: "Azure AD tenant ID used for federated identity. Replaces `sas_url`. Changing it updates the datasource in place and keeps its data.",
 			},
 			"storage_account_name": schema.StringAttribute{
 				Required:            true,
@@ -235,21 +232,13 @@ func (r *azureResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		return
 	}
 
-	if azureResourceRequiresReplace(state, plan) {
-		resp.Diagnostics.AddError(
-			"Update not supported",
-			"Name, storage account, container, and export paths are immutable for costory_billing_datasource_azure. Terraform should replace the resource instead.",
-		)
+	checkName(&resp.Diagnostics, plan.Name, state.Name)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	current, err := r.client.GetAzureBillingDatasource(ctx, state.ID.ValueString())
 	if err != nil {
-		if errors.Is(err, costoryapi.ErrNotFound) {
-			resp.State.RemoveResource(ctx)
-			return
-		}
-
 		resp.Diagnostics.AddError(
 			"Unable to read Azure billing datasource",
 			err.Error(),
@@ -265,24 +254,16 @@ func (r *azureResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		return
 	}
 
-	if plan.ClientID.ValueString() != current.ClientID || plan.TenantID.ValueString() != current.TenantID {
-		resp.Diagnostics.AddError(
-			"Azure AD credentials do not match Costory",
-			fmt.Sprintf(
-				"Costory has client_id %s and tenant_id %s after the federated-identity switch. Update the Terraform configuration to those values. Terraform will not recreate the datasource.",
-				current.ClientID,
-				current.TenantID,
-			),
-		)
+	// After the switch in the app, Costory already has the identity: only the state was missing it.
+	if plan.ClientID.ValueString() == current.ClientID && plan.TenantID.ValueString() == current.TenantID {
+		saveUpdate(req, resp, &costoryapi.UpdatedBillingDatasource{Status: current.Status})
 		return
 	}
 
-	plan.mergeAPIResponse(current)
-	if plan.ID.IsNull() || plan.ID.IsUnknown() {
-		plan.ID = types.StringValue(current.ID)
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	updateDatasource(ctx, r.client, req, resp, "Azure", map[string]string{
+		"client_id": "clientId",
+		"tenant_id": "tenantId",
+	})
 }
 
 func (r *azureResource) UpgradeState(_ context.Context) map[int64]resource.StateUpgrader {
@@ -409,26 +390,4 @@ func upgradeAzureStateV0toV1(prior azureResourceModelV0) azureResourceModel {
 		ActualsPath:        prior.ActualsPath,
 		AmortizedPath:      prior.AmortizedPath,
 	}
-}
-
-func azureResourceRequiresReplace(state, plan azureResourceModel) bool {
-	return !state.Name.Equal(plan.Name) ||
-		!state.StorageAccountName.Equal(plan.StorageAccountName) ||
-		!state.ContainerName.Equal(plan.ContainerName) ||
-		!state.ActualsPath.Equal(plan.ActualsPath) ||
-		!state.AmortizedPath.Equal(plan.AmortizedPath)
-}
-
-func requiresReplaceIfPreviouslySet() planmodifier.String {
-	return stringplanmodifier.RequiresReplaceIf(
-		func(_ context.Context, req planmodifier.StringRequest, resp *stringplanmodifier.RequiresReplaceIfFuncResponse) {
-			if req.StateValue.IsNull() || req.StateValue.IsUnknown() || req.StateValue.ValueString() == "" {
-				return
-			}
-
-			resp.RequiresReplace = true
-		},
-		"Requires replacement when changing an already-set value.",
-		"Requires replacement when changing an already-set value. Filling `client_id` or `tenant_id` after a SAS state upgrade does not recreate the datasource.",
-	)
 }

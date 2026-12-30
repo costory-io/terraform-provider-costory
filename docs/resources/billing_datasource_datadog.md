@@ -57,9 +57,9 @@ resource "costory_billing_datasource_datadog" "main" {
 
 ### Required
 
-- `api_key` (String, Sensitive) Datadog API key.
-- `application_key` (String, Sensitive) Datadog application key.
-- `name` (String) Billing datasource display name.
+- `api_key` (String, Sensitive) Datadog API key. Changing it updates the datasource in place and keeps its data.
+- `application_key` (String, Sensitive) Datadog application key. Changing it updates the datasource in place and keeps its data.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 - `region` (String) Datadog site hostname. One of `datadoghq.com`, `us3.datadoghq.com`, `us5.datadoghq.com`, `datadoghq.eu`, `ddog-gov.com`.
 
 ### Read-Only

@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &openaiResource{}
 	_ resource.ResourceWithConfigure   = &openaiResource{}
+	_ resource.ResourceWithModifyPlan  = &openaiResource{}
 	_ resource.ResourceWithImportState = &openaiResource{}
 )
 
 type openaiResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -52,6 +55,9 @@ func (r *openaiResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -59,10 +65,7 @@ func (r *openaiResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -72,15 +75,15 @@ func (r *openaiResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"admin_api_key": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "OpenAI admin API key used to fetch billing data.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "OpenAI admin API key used to fetch billing data. Changing it updates the datasource in place and keeps its data.",
 			},
 			"bq_table_uri": schema.StringAttribute{
 				Computed:            true,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URI created by Costory for billing data.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"start_date": schema.StringAttribute{
 				Optional:            true,
@@ -151,8 +154,10 @@ func (r *openaiResource) Read(ctx context.Context, req resource.ReadRequest, res
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *openaiResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_openai")
+func (r *openaiResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "OpenAI", map[string]string{
+		"admin_api_key": "adminApiKey",
+	})
 }
 
 func (r *openaiResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

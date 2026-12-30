@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &gcpCUDExportResource{}
 	_ resource.ResourceWithConfigure   = &gcpCUDExportResource{}
+	_ resource.ResourceWithModifyPlan  = &gcpCUDExportResource{}
 	_ resource.ResourceWithImportState = &gcpCUDExportResource{}
 )
 
 type gcpCUDExportResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -50,6 +53,9 @@ func (r *gcpCUDExportResource) Schema(_ context.Context, _ resource.SchemaReques
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -57,10 +63,7 @@ func (r *gcpCUDExportResource) Schema(_ context.Context, _ resource.SchemaReques
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -136,8 +139,8 @@ func (r *gcpCUDExportResource) Read(ctx context.Context, req resource.ReadReques
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *gcpCUDExportResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_gcp_cud_export")
+func (r *gcpCUDExportResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "", nil)
 }
 
 func (r *gcpCUDExportResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

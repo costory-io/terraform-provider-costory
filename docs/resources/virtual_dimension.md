@@ -1,0 +1,147 @@
+---
+page_title: "costory_virtual_dimension Resource - costory"
+subcategory: ""
+description: |-
+  Manages one Costory virtual dimension from a YAML file. Applying saves the file as a draft; costory_virtual_dimensions_publish makes the drafts live. The plan checks the file, so a mistake shows before anything is saved. Destroying it deletes the dimension, and is refused while something else uses it.
+---
+
+# costory_virtual_dimension (Resource)
+
+Manages one Costory virtual dimension from a YAML file. Applying saves the file as a draft; `costory_virtual_dimensions_publish` makes the drafts live. The plan checks the file, so a mistake shows before anything is saved. Destroying it deletes the dimension, and is refused while something else uses it.
+
+## Example Usage
+
+```terraform
+# One resource per YAML file in ./dimensions. Applying saves drafts;
+# costory_virtual_dimensions_publish makes them live.
+resource "costory_virtual_dimension" "all" {
+  for_each = fileset("${path.module}/dimensions", "*.yaml")
+
+  content = file("${path.module}/dimensions/${each.value}")
+
+  # The dimension of a deleted file is then deleted after everything that used
+  # it is updated.
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "costory_virtual_dimensions_publish" "all" {
+  virtual_dimensions = { for d in costory_virtual_dimension.all : d.column => d.content_sha256 }
+}
+```
+
+## The YAML file
+
+`dimensions/product.yaml`:
+
+```yaml
+# The column is made from this name when the dimension is created: virtual_product.
+name: Product
+description: Product that each cost belongs to
+rules: # the first rule that matches a cost applies
+  - name: payments
+    conditions: cos_service_name == "AmazonRDS" && cos_region == "eu-west-1" # CEL
+    allocation: Payments
+  - name: namespaces
+    conditions: cos_namespace != null
+    allocation: { existingColumn: cos_namespace } # uses the value of another column
+  - name: shared
+    conditions: cos_service_name in ["AmazonEKS", "AmazonEC2"]
+    allocation:
+      partitions: # the weights add up to 100
+        - { label: Payments, weight: 60 }
+        - { label: Search, weight: 40 }
+leftoverValue: Other # default: unallocated
+```
+
+- `name` is required. It is the label in the app.
+- `description` is optional.
+- `rules` run in order, and each needs a `name`, a `conditions` in CEL and an `allocation`.
+- `leftoverValue` is the value of the costs that no rule matches. The default is `unallocated`.
+
+The `allocation` of a rule is one of these:
+
+- Text, such as `Payments`: gives this value. Text that looks like a column (`cos_...` or `virtual_...`) is refused; write `{ dimensionValue: cos_test }` if you need it.
+- `existingColumn`: uses the value of another column.
+- `partitions`: splits the cost between their `label`s. Their `weight` must add up to 100.
+- `datasource` or `externalMetric`: splits the cost by a usage metric. `datasource` is a usage metric ID.
+
+```yaml
+name: Service
+rules:
+  - name: shared database
+    conditions: cos_service_name == "AmazonRDS"
+    allocation:
+      mappingType: mapping # mapping, regexMapping, or identity to keep the values of the metric
+      mapping: # value of the metric to value of the dimension
+        checkout: Payments
+        search-api: Search
+      datasource: your-usage-metric-id # or externalMetric
+```
+
+A condition can use another virtual dimension, by its column. The order of the files does not matter, because they are published together.
+
+## Save a draft without publishing
+
+Apply only the dimensions, which leaves the publish resource out. Nothing goes live and no refresh quota is used:
+
+```shell
+terraform apply -target=costory_virtual_dimension.all
+```
+
+The draft is in the app, where you can preview it. Edit the file and run the command again as often as you need. Terraform warns that the plan is partial, which is expected here. To go live, run a normal `terraform apply`.
+
+A file that was deleted is not a draft: this command deletes its dimension at once.
+
+## Good to know
+
+- A new `name` in the file changes the label. The column stays, so nothing that uses it breaks.
+- An edit made in the app shows as a change of `content_sha256`, and the next apply puts the file back. An unpublished draft of the app on the same dimension stops the plan when the file changed too: publish or discard it first.
+- Keep `create_before_destroy = true`. Terraform then deletes a dimension last, after it updates what used it, so one apply removes a dimension and its last use. Without it the deletion comes first and is refused. The setting works once it has been applied: set it before you delete a file.
+- With `for_each`, renaming a file makes a new instance. Add a `moved` block, or the plan stops because the column is already used:
+
+```terraform
+moved {
+  from = costory_virtual_dimension.all["product.yaml"]
+  to   = costory_virtual_dimension.all["business-line.yaml"]
+}
+```
+
+<!-- schema generated by tfplugindocs -->
+## Schema
+
+### Required
+
+- `content` (String) The virtual dimension as YAML, usually `file("${path.module}/dimensions/product.yaml")`. The plan shows the changed lines. See the format below.
+
+### Optional
+
+- `tag_ids` (Set of String) IDs of the tags on the virtual dimension. They apply at once, without a publish. When never set, Terraform leaves the tags alone. Removing it after it was set removes the tags.
+
+### Read-Only
+
+- `column` (String) Column of the virtual dimension, for example `virtual_product`. It is made from the `name` of the file at creation and never changes afterwards, so a new name breaks nothing. Known during the plan. In other resources use `columns` of `costory_virtual_dimensions_publish` instead, so that the dimension is published first.
+- `content_sha256` (String) SHA-256 of `content`, empty when the dimension in Costory differs from it. Pass it to `costory_virtual_dimensions_publish`.
+- `definition_hash` (String) Hash that Costory gives to the definition. It does not change with comments or spacing.
+- `id` (String) ID of the virtual dimension.
+
+## Import
+
+A dimension made in the app is imported by its column or by its ID. Save its YAML as `dimensions/product.yaml`, then add an `import` block and run `terraform apply`:
+
+```terraform
+import {
+  to = costory_virtual_dimension.all["product.yaml"]
+  id = "virtual_product"
+}
+```
+
+Or run:
+
+```shell
+# By column, or by ID.
+terraform import 'costory_virtual_dimension.all["product.yaml"]' virtual_product
+```
+
+The YAML that the app gives shows no difference after the import. If the dimension has tags, set `tag_ids` too: without it, the plan shows that they are removed. A dimension that the YAML cannot express is refused, with the reason.

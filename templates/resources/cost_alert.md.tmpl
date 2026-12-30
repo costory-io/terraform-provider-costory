@@ -1,0 +1,60 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+## An alert for a team
+
+{{ tffile "examples/resources/costory_cost_alert/team.tf" }}
+
+## Ratios and external metrics
+
+{{ tffile "examples/resources/costory_cost_alert/ratios.tf" }}
+
+## Condition
+
+The condition is the formula of the Costory UI, so it can be copied both ways. It reads each series by its `name`.
+
+- Operators: `+ - * /`, `> >= < <= == !=`, `and`, `or`, `not`, `abs()` and parentheses.
+- Windows: `rollingSum(a, 7, DAY)`, `weekToDateSum(a)`, `monthToDateSum(a)`, `lastWeekSum(a)`, `lastWeekAvg(a)`, `lastMonthSum(a)`, `lastMonthAvg(a)`.
+- `timeShift(a, 7, DAY)` reads an earlier value, in `DAY` or `WEEK`. It can wrap a window. It does not work on a budget, a formula or an external metric.
+- `neverSeen(a) > 0` fires when costs appear on a new value of the split. It needs a `cost` or `usage` series with one `group_by` column.
+
+A mistake in the condition, a series or a column is found at apply, and nothing is saved.
+
+## Good to know
+
+- An apply never sends a message. An alert whose condition is already true sends one at its next check.
+- Changing the condition, the scope, `dedup` or what a series measures makes the alert notify again about a group it already notified. Changing a name, an alias, a chart type or a color does not.
+- Put the main cost series first: the chart of the message shows it.
+- `scope_id` filters the cost and usage series, not the other ones.
+- An external metric read from a table also needs `date_column`, `metric_column` and `gap_filling_method`.
+- The snooze, the layout of the message and the scout are not managed by Terraform. An update keeps them. A new alert gets the default message.
+- An alert archived or deleted in the Costory UI is created again by the next apply.
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+Write an `import` block, then let Terraform write the configuration with
+`terraform plan -generate-config-out=alert.tf`:
+
+```terraform
+import {
+  to = costory_cost_alert.gcp_weekly_jump
+  id = "your-alert-id"
+}
+```
+
+An older alert that fires on thresholds has no condition, and cannot be imported. The error names the reason.
+An alert that notifies every time it fires has no `dedup`: the generated configuration leaves the block out, and the alert keeps notifying every time.

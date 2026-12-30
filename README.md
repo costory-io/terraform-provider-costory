@@ -16,6 +16,10 @@ The provider currently supports:
   - Billing datasources: GCP, AWS, Azure, Cursor, Anthropic, Anthropic Claude AI, Elastic Cloud, ClickHouse Cloud, Cloudflare, Scaleway, OpenAI, custom BigQuery, Confluent, Datadog, Aiven, GCP CUD export, Snowflake
   - Team lifecycle (`resource.costory_team`)
   - Team membership (`resource.costory_team_member`)
+  - Dashboards (`resource.costory_dashboard`)
+  - Reports (`resource.costory_report`)
+  - Cost alerts (`resource.costory_cost_alert`)
+  - Virtual dimensions (`resource.costory_virtual_dimension`, `resource.costory_virtual_dimensions_publish`)
 
 ## Prerequisites
 

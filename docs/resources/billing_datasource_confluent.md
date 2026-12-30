@@ -56,9 +56,9 @@ resource "costory_billing_datasource_confluent" "main" {
 
 ### Required
 
-- `api_key` (String, Sensitive) Confluent Cloud API key.
-- `api_secret` (String, Sensitive) Confluent Cloud API secret.
-- `name` (String) Billing datasource display name.
+- `api_key` (String, Sensitive) Confluent Cloud API key. Changing it updates the datasource in place and keeps its data.
+- `api_secret` (String, Sensitive) Confluent Cloud API secret. Changing it updates the datasource in place and keeps its data.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 
 ### Read-Only
 

@@ -334,11 +334,11 @@ output "tenant_id" {
 
 - `actuals_path` (String) Path prefix for actual cost exports in the container.
 - `amortized_path` (String) Path prefix for amortized cost exports in the container.
-- `client_id` (String) Azure AD application (client) ID used for federated identity. Replaces `sas_url`. Changing an already-set value recreates the datasource; filling it after a SAS state upgrade does not.
+- `client_id` (String) Azure AD application (client) ID used for federated identity. Replaces `sas_url`. Changing it updates the datasource in place and keeps its data.
 - `container_name` (String) Azure storage container name with billing exports.
-- `name` (String) Billing datasource display name.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 - `storage_account_name` (String) Azure storage account name hosting the export container.
-- `tenant_id` (String) Azure AD tenant ID used for federated identity. Replaces `sas_url`. Changing an already-set value recreates the datasource; filling it after a SAS state upgrade does not.
+- `tenant_id` (String) Azure AD tenant ID used for federated identity. Replaces `sas_url`. Changing it updates the datasource in place and keeps its data.
 
 ### Read-Only
 

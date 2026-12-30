@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &clickHouseCloudResource{}
 	_ resource.ResourceWithConfigure   = &clickHouseCloudResource{}
+	_ resource.ResourceWithModifyPlan  = &clickHouseCloudResource{}
 	_ resource.ResourceWithImportState = &clickHouseCloudResource{}
 )
 
 type clickHouseCloudResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -54,6 +57,9 @@ func (r *clickHouseCloudResource) Schema(_ context.Context, _ resource.SchemaReq
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -61,10 +67,7 @@ func (r *clickHouseCloudResource) Schema(_ context.Context, _ resource.SchemaReq
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -73,18 +76,12 @@ func (r *clickHouseCloudResource) Schema(_ context.Context, _ resource.SchemaReq
 			},
 			"key_id": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "ClickHouse Cloud API key ID.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "ClickHouse Cloud API key ID. Changing it updates the datasource in place and keeps its data.",
 			},
 			"key_secret": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "ClickHouse Cloud API key secret.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "ClickHouse Cloud API key secret. Changing it updates the datasource in place and keeps its data.",
 			},
 			"organization_id": schema.StringAttribute{
 				Required:            true,
@@ -97,6 +94,9 @@ func (r *clickHouseCloudResource) Schema(_ context.Context, _ resource.SchemaReq
 				Computed:            true,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URI created by Costory for billing data.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"start_date": schema.StringAttribute{
 				Optional:            true,
@@ -167,8 +167,11 @@ func (r *clickHouseCloudResource) Read(ctx context.Context, req resource.ReadReq
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *clickHouseCloudResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_clickhouse_cloud")
+func (r *clickHouseCloudResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "ClickHouseCloud", map[string]string{
+		"key_id":     "keyId",
+		"key_secret": "keySecret",
+	})
 }
 
 func (r *clickHouseCloudResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

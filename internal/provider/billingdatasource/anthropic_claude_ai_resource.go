@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &anthropicClaudeAiResource{}
 	_ resource.ResourceWithConfigure   = &anthropicClaudeAiResource{}
+	_ resource.ResourceWithModifyPlan  = &anthropicClaudeAiResource{}
 	_ resource.ResourceWithImportState = &anthropicClaudeAiResource{}
 )
 
 type anthropicClaudeAiResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -53,6 +56,9 @@ func (r *anthropicClaudeAiResource) Schema(_ context.Context, _ resource.SchemaR
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -60,10 +66,7 @@ func (r *anthropicClaudeAiResource) Schema(_ context.Context, _ resource.SchemaR
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
@@ -73,10 +76,7 @@ func (r *anthropicClaudeAiResource) Schema(_ context.Context, _ resource.SchemaR
 			"analytics_api_key": schema.StringAttribute{
 				Required:            true,
 				Sensitive:           true,
-				MarkdownDescription: "Anthropic Claude AI analytics API key used to fetch billing data.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: "Anthropic Claude AI analytics API key used to fetch billing data. Changing it updates the datasource in place and keeps its data.",
 			},
 			"account_name": schema.StringAttribute{
 				Required:            true,
@@ -89,6 +89,9 @@ func (r *anthropicClaudeAiResource) Schema(_ context.Context, _ resource.SchemaR
 				Computed:            true,
 				Sensitive:           true,
 				MarkdownDescription: "BigQuery table URI created by Costory for billing data.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"start_date": schema.StringAttribute{
 				Optional:            true,
@@ -159,8 +162,10 @@ func (r *anthropicClaudeAiResource) Read(ctx context.Context, req resource.ReadR
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *anthropicClaudeAiResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	updateNotSupported(resp, "costory_billing_datasource_anthropic_claude_ai")
+func (r *anthropicClaudeAiResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "AnthropicClaudeAi", map[string]string{
+		"analytics_api_key": "analyticsApiKey",
+	})
 }
 
 func (r *anthropicClaudeAiResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

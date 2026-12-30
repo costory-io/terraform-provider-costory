@@ -19,10 +19,13 @@ import (
 var (
 	_ resource.Resource                = &awsResource{}
 	_ resource.ResourceWithConfigure   = &awsResource{}
+	_ resource.ResourceWithModifyPlan  = &awsResource{}
 	_ resource.ResourceWithImportState = &awsResource{}
 )
 
 type awsResource struct {
+	renameGuard
+
 	client *costoryapi.Client
 }
 
@@ -55,6 +58,9 @@ func (r *awsResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"id": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Billing datasource ID returned by Costory.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"status": schema.StringAttribute{
 				Computed:            true,
@@ -62,10 +68,7 @@ func (r *awsResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Billing datasource display name.",
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
+				MarkdownDescription: nameDescription,
 			},
 			"bucket_name": schema.StringAttribute{
 				Required:            true,
@@ -224,11 +227,8 @@ func (r *awsResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *awsResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	resp.Diagnostics.AddError(
-		"Update not supported",
-		"All attributes are immutable for costory_billing_datasource_aws. Terraform should replace the resource instead.",
-	)
+func (r *awsResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	updateDatasource(ctx, r.client, req, resp, "", nil)
 }
 
 func (r *awsResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

@@ -50,13 +50,13 @@ resource "costory_billing_datasource_scaleway" "main" {
 
 ### Required
 
-- `name` (String) Billing datasource display name.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 - `organization_id` (String) Scaleway organization ID.
-- `secret_key` (String, Sensitive) Scaleway secret key used to fetch billing data.
+- `secret_key` (String, Sensitive) Scaleway secret key used to fetch billing data. Changing it updates the datasource in place and keeps its data.
 
 ### Optional
 
-- `access_key` (String, Sensitive) Optional Scaleway access key.
+- `access_key` (String, Sensitive) Optional Scaleway access key. Changing it updates the datasource in place and keeps its data.
 - `start_date` (String) Optional filter start date (ISO-8601).
 
 ### Read-Only

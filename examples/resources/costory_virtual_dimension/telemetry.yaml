@@ -1,0 +1,10 @@
+name: Service
+rules:
+  - name: shared database
+    conditions: cos_service_name == "AmazonRDS"
+    allocation:
+      mappingType: mapping # mapping, regexMapping, or identity to keep the values of the metric
+      mapping: # value of the metric to value of the dimension
+        checkout: Payments
+        search-api: Search
+      datasource: your-usage-metric-id # or externalMetric

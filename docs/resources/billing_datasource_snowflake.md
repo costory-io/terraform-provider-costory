@@ -44,7 +44,7 @@ resource "costory_billing_datasource_snowflake" "main" {
 ### Required
 
 - `integration_id` (String) Existing Costory Snowflake integration ID.
-- `name` (String) Billing datasource display name.
+- `name` (String) Billing datasource display name. It cannot be changed after creation: a plan that changes it stops with an error, and nothing is destroyed.
 
 ### Read-Only
 

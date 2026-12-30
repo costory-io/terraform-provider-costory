@@ -1,0 +1,60 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+## One copy per team or per filter
+
+{{ tffile "examples/resources/costory_report/team_copies.tf" }}
+
+## Other settings for one destination
+
+{{ tffile "examples/resources/costory_report/destinations.tf" }}
+
+## Good to know
+
+- A new report can go out on the day it is created, when that day matches the schedule. `schedule.first_run_at` picks the day of the first send instead, so choose a day of the schedule: the 3rd for `MONTHLY`. It has no effect after the first send.
+- `status = "INACTIVE"` pauses the report. A report with no `schedule` is only sent from the app.
+- Destinations and copies keep their past sends when others are added or removed. A destination is found by its channel or address, and a copy by its `label`.
+- A team that has no scope or no destination receives no copy. `costory_team` sets both.
+- A copy filters costs and usage. Saved and external metrics are the same in every copy. A budget with no `budget_line_value` is filtered only when the copy matches one of its lines, else every recipient sees the whole budget. The same goes for an attached dashboard. The plan warns about them.
+- `extend_dashboard_conditions = false` ignores the `filter` of the report. The `scope_id` of the report still applies, unless the widget has its own.
+- Terraform compares lists by position. A widget added at the top shows the next ones as changed in the plan, but they stay the same widgets in Costory.
+- Costory does not check a channel ID before the first send.
+- `terraform destroy` archives the report. Applying again creates a new one.
+- A team with no scope, or with several, has a null `scope_id`, and the report would show all costs. Add this to the resource of the report to stop there:
+
+```terraform
+lifecycle {
+  precondition {
+    condition     = costory_team.platform.scope_id != null
+    error_message = "The Platform team needs exactly one scope."
+  }
+}
+```
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+Write an `import` block, then let Terraform write the configuration with
+`terraform plan -generate-config-out=report.tf`:
+
+```terraform
+import {
+  to = costory_report.weekly_gcp
+  id = "your-report-id"
+}
+```
+
+The import stops when the report has something that is already broken in the app, such as a deleted budget, or a filter that cannot be written in CEL, and names it.

@@ -4,13 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"reflect"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/costory-io/costory-terraform/internal/costoryapi"
+	"github.com/costory-io/costory-terraform/internal/provider/yamldoc"
 )
 
 var (
@@ -41,6 +42,7 @@ type enrichmentResourceModel struct {
 	Name          types.String `tfsdk:"name"`
 	Content       types.String `tfsdk:"content"`
 	ContentSHA256 types.String `tfsdk:"content_sha256"`
+	Columns       types.Map    `tfsdk:"columns"`
 	// File is write-only. It must exist so Plan/State Get match the schema,
 	// and it stays null: the path is read from Config, never from plan or state.
 	File types.String `tfsdk:"file"`
@@ -98,6 +100,12 @@ func (r *enrichmentResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"content_sha256": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "SHA-256 of the YAML, empty when the live document differs from the YAML. Pass it to `costory_enrichments_publish`.",
+			},
+			"columns": schema.MapAttribute{
+				Computed:    true,
+				ElementType: types.StringType,
+				MarkdownDescription: "The columns of `targetColumns`, each mapped to itself. Known during the plan. " +
+					"Pass them to `columns` of `costory_enrichments_publish`, and refer to them there.",
 			},
 		},
 	}
@@ -165,6 +173,7 @@ func (r *enrichmentResource) ModifyPlan(ctx context.Context, req resource.Modify
 		// so Terraform plans an update and resolves the YAML at apply.
 		plan.Content = types.StringUnknown()
 		plan.ContentSHA256 = types.StringUnknown()
+		plan.Columns = types.MapUnknown(types.StringType)
 		plan.File = types.StringNull()
 		resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
 		return
@@ -172,6 +181,10 @@ func (r *enrichmentResource) ModifyPlan(ctx context.Context, req resource.Modify
 	plan.Content = types.StringValue(string(raw))
 	plan.ContentSHA256 = types.StringValue(hashBytes(raw))
 	plan.File = types.StringNull()
+	plan.Columns = types.MapUnknown(types.StringType)
+	if document, parseErr := parseDocument(plan.Name.ValueString(), raw); parseErr == nil {
+		plan.Columns = documentColumns(document)
+	}
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
 	if err := validateDocumentAtPlan(ctx, r.client, plan.Name.ValueString(), raw); err != nil {
 		addApplyError(&resp.Diagnostics, err)
@@ -229,11 +242,13 @@ func (r *enrichmentResource) Create(ctx context.Context, req resource.CreateRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.apply(ctx, plan.Name.ValueString(), plan.Content.ValueString()); err != nil {
+	document, err := r.apply(ctx, plan.Name.ValueString(), plan.Content.ValueString())
+	if err != nil {
 		addApplyError(&resp.Diagnostics, err)
 		return
 	}
 	plan.ID = plan.Name
+	plan.Columns = documentColumns(document)
 	plan.File = types.StringNull()
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -270,6 +285,7 @@ func (r *enrichmentResource) Read(ctx context.Context, req resource.ReadRequest,
 		} else {
 			state.ContentSHA256 = types.StringValue("")
 		}
+		state.Columns = documentColumns(document)
 	}
 
 	state.File = types.StringNull()
@@ -281,14 +297,21 @@ func (r *enrichmentResource) Update(ctx context.Context, req resource.UpdateRequ
 		resp.Diagnostics.AddError("Unconfigured Costory client", "The provider did not configure the Costory API client for the resource.")
 		return
 	}
-	var plan enrichmentResourceModel
+	var plan, state enrichmentResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.apply(ctx, plan.Name.ValueString(), plan.Content.ValueString()); err != nil {
-		addApplyError(&resp.Diagnostics, err)
-		return
+	// A state written before `columns` existed gets them without a write to the
+	// API when nothing else changed.
+	if !plan.Content.Equal(state.Content) || !plan.ContentSHA256.Equal(state.ContentSHA256) {
+		document, err := r.apply(ctx, plan.Name.ValueString(), plan.Content.ValueString())
+		if err != nil {
+			addApplyError(&resp.Diagnostics, err)
+			return
+		}
+		plan.Columns = documentColumns(document)
 	}
 	plan.ID = plan.Name
 	plan.File = types.StringNull()
@@ -315,16 +338,16 @@ func (r *enrichmentResource) ImportState(ctx context.Context, req resource.Impor
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("name"), req.ID)...)
 }
 
-func (r *enrichmentResource) apply(ctx context.Context, name, content string) error {
+func (r *enrichmentResource) apply(ctx context.Context, name, content string) (map[string]any, error) {
 	document, err := parseDocument(name, []byte(content))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	documentName, _ := document["name"].(string)
 	if documentName != name {
-		return fmt.Errorf("name in document is %q, resource name is %q", documentName, name)
+		return nil, fmt.Errorf("name in document is %q, resource name is %q", documentName, name)
 	}
-	return r.client.PutEnrichment(ctx, name, document)
+	return document, r.client.PutEnrichment(ctx, name, document)
 }
 
 func knownSet(value types.String) bool {
@@ -369,6 +392,7 @@ func upgradeEnrichmentStateV0toV1(prior enrichmentResourceModelV0) enrichmentRes
 		Name:          prior.Name,
 		Content:       content,
 		ContentSHA256: prior.ContentSHA256,
+		Columns:       types.MapNull(types.StringType),
 		File:          types.StringNull(),
 	}
 }
@@ -383,33 +407,36 @@ func readDocument(file string) (map[string]any, error) {
 }
 
 func parseDocument(file string, raw []byte) (map[string]any, error) {
-	var node yaml.Node
-	if err := yaml.Unmarshal(raw, &node); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", file, err)
+	node, err := yamldoc.Read(file, raw)
+	if err != nil {
+		return nil, err
 	}
-	var document map[string]any
-	if err := node.Decode(&document); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", file, err)
+	document, err := yamldoc.Object(file, node)
+	if err != nil {
+		return nil, err
 	}
-	if document == nil {
-		return nil, fmt.Errorf("%s must contain one object", file)
-	}
-	columns, err := targetColumnList(&node)
+	columns, err := targetColumnList(node)
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", file, err)
 	}
 	if columns != nil {
 		document["targetColumns"] = columns
 	}
-	encoded, err := json.Marshal(document)
-	if err != nil {
-		return nil, err
+	return yamldoc.Normalize(document)
+}
+
+// documentColumns maps each target column of a document to itself. The names
+// are known during the plan, so other resources can refer to them.
+func documentColumns(document map[string]any) types.Map {
+	columns := map[string]attr.Value{}
+	list, _ := document["targetColumns"].([]any)
+	for _, item := range list {
+		column, _ := item.(map[string]any)
+		if name, _ := column["name"].(string); name != "" {
+			columns[name] = types.StringValue(name)
+		}
 	}
-	var normalized map[string]any
-	if err := json.Unmarshal(encoded, &normalized); err != nil {
-		return nil, err
-	}
-	return normalized, nil
+	return types.MapValueMust(types.StringType, columns)
 }
 
 // targetColumnList turns `targetColumns: { column: { mode } }` into the API

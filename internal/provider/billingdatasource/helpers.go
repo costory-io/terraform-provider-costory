@@ -81,10 +81,3 @@ func deleteBillingDatasource(
 		diagnostics.AddError(errorTitle, err.Error())
 	}
 }
-
-func updateNotSupported(resp *resource.UpdateResponse, resourceName string) {
-	resp.Diagnostics.AddError(
-		"Update not supported",
-		fmt.Sprintf("All attributes are immutable for %s. Terraform should replace the resource instead.", resourceName),
-	)
-}

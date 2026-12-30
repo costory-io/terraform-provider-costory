@@ -27,3 +27,8 @@ resource "costory_enrichment" "all" {
   name    = trimsuffix(each.value, ".yaml")
   content = file("${path.module}/enrichments/${each.value}")
 }
+
+resource "costory_enrichments_publish" "this" {
+  enrichments = { for enrichment in costory_enrichment.all : enrichment.name => enrichment.content_sha256 }
+  columns     = merge([for enrichment in costory_enrichment.all : enrichment.columns]...)
+}

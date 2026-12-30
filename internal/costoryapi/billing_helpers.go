@@ -57,3 +57,40 @@ func (c *Client) getBillingDatasource(ctx context.Context, datasourceID string, 
 
 	return nil
 }
+
+// UpdatedBillingDatasource holds the fields shared by all datasource types.
+type UpdatedBillingDatasource struct {
+	Status     *string `json:"status"`
+	BQTableURI *string `json:"bqTableUri"`
+}
+
+// UpdateBillingDatasourceCredentials replaces the credentials of a datasource
+// and keeps its data. The keys of credentials are the API field names. A nil
+// value removes an optional credential.
+func (c *Client) UpdateBillingDatasourceCredentials(
+	ctx context.Context,
+	datasourceID string,
+	datasourceType string,
+	credentials map[string]*string,
+) (*UpdatedBillingDatasource, error) {
+	request := map[string]any{"type": datasourceType}
+	for field, value := range credentials {
+		request[field] = value
+	}
+
+	body, statusCode, err := c.doJSON(ctx, http.MethodPatch, routeBillingDatasourceByID(datasourceID), request)
+	if err != nil {
+		return nil, err
+	}
+
+	if statusCode != http.StatusOK {
+		return nil, unexpectedStatusError(statusCode, body)
+	}
+
+	var updated UpdatedBillingDatasource
+	if err := json.Unmarshal(body, &updated); err != nil {
+		return nil, fmt.Errorf("decode response body: %w", err)
+	}
+
+	return &updated, nil
+}
